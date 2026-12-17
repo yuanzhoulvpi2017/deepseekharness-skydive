@@ -96,7 +96,7 @@ async function run() {
     cpSync('plugin', bundle, { recursive: true })
     const main = join(dir, 'main.swift')
     const host = join(bundle, 'index.js')
-    const preview = JSON.stringify(resolve('panel-preview.png'))
+    const preview = JSON.stringify(resolve('docs/screenshots/0.9.3/panel-preview.png'))
     writeFileSync(host, readFileSync(host, 'utf8').replace("'attachments'", "'attachments','userQuestions'").replace("'--skydive-channel', path]", "'--skydive-channel', path, " + preview + "]"))
     // Exercise the installed DSH question waterfall without a real model or account.
     const questions = join(bundle, 'questions.js')

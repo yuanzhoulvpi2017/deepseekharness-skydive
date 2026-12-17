@@ -4,9 +4,9 @@
 
 浮窗采用雾蓝色玻璃底和深蓝灰文字。macOS 26 及以上使用原生 Liquid Glass，旧版使用背景模糊。系统开启「降低透明度」后使用实色底。
 
-![开始对话浮条](dock-preview.png)
+![开始对话浮条](docs/screenshots/0.9.3/dock-preview.png)
 
-![dsh-skydive 原生悬浮窗](panel-preview.png)
+![dsh-skydive 原生悬浮窗](docs/screenshots/0.9.3/panel-preview.png)
 
 [获取 macOS 安装包](dist/yuanzhoulvpi2017-dsh-skydive-0.9.3.tgz)
 
@@ -51,7 +51,7 @@
 
 任务进行时，输入框上方显示当前状态、计时和停止按钮。点右侧 × 停止当前轮次并结束听写。按 Esc 收起后，浮条继续显示状态和时间，点 × 也可停止。空闲时点浮条的 × 关闭浮条。
 
-![任务进行中](running-preview.png)
+![任务进行中](docs/screenshots/0.9.3/running-preview.png)
 
 ## 桌面助手会话
 
@@ -95,7 +95,7 @@
 
 </details>
 
-![应用访问请求](approval-preview.png)
+![应用访问请求](docs/screenshots/0.9.3/approval-preview.png)
 
 ## 在浮窗里回答问题
 
@@ -107,7 +107,7 @@
 
 听写或连续语音开启时，输入框左侧的彩色声纹随麦克风音量起伏，安静时收平。右上角光球同步显示音量。音量检测使用现有的本机听写输入，只向 DSH 所有者界面传递分档音量，不传递音频。较响的环境声也会触发波动。运行任务时优先显示旋转光环，收起后浮条也会显示。开启系统「减少动态效果」时保留静态状态标记。
 
-![声纹随音量变化](voice-preview.png)
+![声纹随音量变化](docs/screenshots/0.9.3/voice-preview.png)
 
 | 操作 | 用法 |
 | --- | --- |
@@ -150,6 +150,6 @@ VISION_TEST=1 node smoke.mjs
 
 已安装 Google Chrome 时，可省略安装 Chromium 的步骤，在测试前运行 `export CHROME_TEST=1`。
 
-构建脚本编译 Swift、生成应用图标并打包到 dist。测试使用临时 DSH 配置与模拟模型，覆盖独立会话、切离聊天页后的流式回答、设置入口、模拟听写、补充和停止、标注工具、指导标记、截图请求及取消。面板测试从自身视图渲染 panel-preview.png。实际麦克风、系统识别和窗口选择器需要本机授权后另行验证。
+构建脚本编译 Swift、生成应用图标并打包到 dist。测试使用临时 DSH 配置与模拟模型，覆盖独立会话、切离聊天页后的流式回答、设置入口、模拟听写、补充和停止、标注工具、指导标记、截图请求及取消。面板测试从自身视图渲染 docs/screenshots/0.9.3/panel-preview.png。实际麦克风、系统识别和窗口选择器需要本机授权后另行验证。
 
 可选的 `node browser-trial.mjs` 通过本机 DSH 账号调用真实模型，仅打开独立 Chrome 访问 Selenium 公开表单，最多发送 5 张网页截图。脚本输出临时截图目录、动作与延迟，供人工核对复选框变化。
