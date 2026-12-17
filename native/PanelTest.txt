@@ -1,0 +1,32 @@
+let blank = [UInt8](repeating: 0, count: 100)
+precondition(!Watch.differs(blank, blank))
+precondition(Watch.differs(blank, blank.map { _ in 80 }))
+var stage = 0
+Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
+    if pilot.waiting { return }
+    switch stage {
+    case 0:
+        precondition(pilot.panel.isVisible)
+        pilot.field.stringValue = "打开计算器"
+        pilot.send.performClick(nil)
+    case 1:
+        guard pilot.running else { return }
+        pilot.field.stringValue = "改为科学模式"
+        pilot.send.performClick(nil)
+    case 2:
+        guard pilot.label.stringValue.contains("已提交") else { return }
+        pilot.stop.performClick(nil)
+    case 3:
+        guard !pilot.running else { return }
+        pilot.field.stringValue = "如何切换模式"
+        pilot.observer.changed()
+    case 4:
+        guard pilot.running else { return }
+        pilot.stop.performClick(nil)
+    case 5:
+        guard !pilot.running else { return }
+        pilot.quit()
+    default: return
+    }
+    stage += 1
+}

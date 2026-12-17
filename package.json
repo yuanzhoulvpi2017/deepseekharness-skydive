@@ -1,0 +1,9 @@
+{
+  "name": "dsh-pilot-development",
+  "private": true,
+  "scripts": {
+    "bundle": "sh native/build.sh && npm pack ./plugin --pack-destination dist",
+    "test": "npm run bundle && node smoke.mjs"
+  },
+  "devDependencies": { "playwright": "1.59.1" }
+}

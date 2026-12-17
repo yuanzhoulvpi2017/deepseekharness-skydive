@@ -1,0 +1,7 @@
+node_modules/
+.DS_Store
+plugin/Pilot.app/
+.env
+.env.*
+.credentials.yaml
+*.log

@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-pilot
+      name: '@yuanzhoulvpi2017/dsh-pilot'
+      config: {}
