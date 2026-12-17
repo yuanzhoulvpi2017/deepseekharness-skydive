@@ -37,7 +37,10 @@ final class Skydive: NSObject, NSApplicationDelegate {
     let dismiss = NSButton()
     let cancel = NSButton()
     let activity = NSTextField(labelWithString: "")
-    let spinner = NSProgressIndicator()
+    let orb = ActivityOrb()
+    let dockOrb = ActivityOrb(frame: NSRect(x: 6, y: 12, width: 24, height: 24))
+    var lastLevel = 0
+    var lastLevelTime: TimeInterval = 0
     var activityTimer: Timer?
     var startedAt = ProcessInfo.processInfo.systemUptime
     var stopping = false
@@ -97,17 +100,13 @@ final class Skydive: NSObject, NSApplicationDelegate {
         questionLabel.textColor = SkydiveStyle.mint
         questionLabel.isHidden = true
         root.addSubview(questionLabel)
-        spinner.style = .spinning
-        spinner.controlSize = .small
-        spinner.isIndeterminate = true
-        spinner.isDisplayedWhenStopped = false
         activity.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
         activity.textColor = SkydiveStyle.mint
         cancel.title = ""
         cancel.target = self
         cancel.action = #selector(cancelTurn)
         SkydiveStyle.style(cancel, symbol: "xmark", hint: "停止当前任务")
-        for view in [spinner, activity, cancel] {
+        for view in [orb, activity, cancel] {
             view.isHidden = true
             root.addSubview(view)
         }
@@ -158,6 +157,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         field.action = #selector(submit)
         field.focusRingType = .none
         root.addSubview(field)
+        speech.level = { [weak self] in self?.showLevel($0) }
         speech.started = {
             self.refresh(self.continuous ? "正在听 · 停顿后自动发送" : "本机听写 · 结束后请核对文字")
             self.emit(["action": "listening"])
@@ -165,6 +165,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         speech.update = { self.transcript($0) }
         speech.finalized = { if self.continuous { self.finishPhrase() } }
         speech.ended = { message in
+            self.showLevel(0)
             self.silence?.invalidate()
             if self.continuous && !self.waiting { self.continuous = false }
             self.refresh(message)
@@ -222,6 +223,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         expand.layer?.backgroundColor = NSColor.clear.cgColor
         expand.frame = NSRect(x: 8, y: 5, width: 114, height: 38)
         surface.addSubview(expand)
+        surface.addSubview(dockOrb)
         dismiss.title = ""
         dismiss.target = self
         dismiss.action = #selector(dismissDock)
@@ -246,6 +248,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
     @objc func collapse() {
         if panel.isVisible { toggle() }
         dock.orderFrontRegardless()
+        refreshActivity()
     }
 
     @objc func show() {
@@ -257,6 +260,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         }
         emit(["action": "expanded"])
         panel.makeKeyAndOrderFront(nil)
+        refreshActivity()
         if questionId == nil && approvalId == nil && text.isEmpty && !waiting && !observer.active && !speech.active {
             continuous = true
             listen()
@@ -281,6 +285,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
             observer.stop()
             ink.hide()
             panel.orderOut(nil)
+            refreshActivity()
             emit(["action": "compact"])
         } else { show() }
     }
@@ -344,10 +349,20 @@ final class Skydive: NSObject, NSApplicationDelegate {
         expand.title = busy ? " " + phase + " " + clock : "  开始对话"
     }
 
+    func showLevel(_ value: CGFloat) {
+        orb.sample(value)
+        // Only send a coarse meter value to the owner UI, at most ten times per second.
+        let now = ProcessInfo.processInfo.systemUptime
+        let level = busy ? 0 : Int((value * 8).rounded())
+        guard level != lastLevel, level == 0 || now - lastLevelTime >= 0.1 else { return }
+        lastLevelTime = now
+        lastLevel = level
+        emit(["action":"meter", "level":String(level)])
+    }
+
     func refreshActivity() {
         if busy && activityTimer == nil {
             startedAt = ProcessInfo.processInfo.systemUptime
-            spinner.startAnimation(nil)
             activityTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
                 self?.updateActivity()
             }
@@ -355,10 +370,15 @@ final class Skydive: NSObject, NSApplicationDelegate {
             stopping = false
             activityTimer?.invalidate()
             activityTimer = nil
-            spinner.stopAnimation(nil)
         }
         activity.isHidden = !busy
-        spinner.isHidden = !busy
+        let listening = !busy && speech.active
+        if !listening { showLevel(0) }
+        orb.display(!panel.isVisible ? .hidden : busy ? .running : listening ? .listening : .hidden)
+        dockOrb.display(dock.isVisible && busy ? .running : .hidden)
+        field.frame = NSRect(x: listening ? 59 : 20, y: 15, width: listening ? 521 : 560, height: 28)
+        if listening { orb.frame = NSRect(x: 13, y: 12, width: 36, height: 36) }
+        expand.frame = NSRect(x: busy ? 30 : 8, y: 5, width: busy ? 101 : 114, height: 38)
         cancel.isHidden = !busy
         cancel.isEnabled = !stopping
         dismiss.isEnabled = !stopping
@@ -400,8 +420,8 @@ final class Skydive: NSObject, NSApplicationDelegate {
         }
         if busy {
             height += 38
-            spinner.frame = NSRect(x: 21, y: height - 32, width: 16, height: 16)
-            activity.frame = NSRect(x: 45, y: height - 34, width: 480, height: 20)
+            orb.frame = NSRect(x: 16, y: height - 37, width: 26, height: 26)
+            activity.frame = NSRect(x: 50, y: height - 34, width: 480, height: 20)
             cancel.frame = NSRect(x: 556, y: height - 39, width: 30, height: 30)
         }
         var frame = panel.frame

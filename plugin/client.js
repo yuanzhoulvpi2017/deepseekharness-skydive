@@ -35,11 +35,26 @@ window.__ModuleLoader__.load({
         transform:rotate(-34deg); animation:sky-wave var(--pulse) ease-in-out infinite alternate;
       }
       .sky-orb i+i { border-color:#ffb5ee; box-shadow:inset 0 0 5px 1px #fb248c; transform:rotate(38deg); animation-direction:alternate-reverse }
+      [data-skydive][data-busy=true] .sky-orb {
+        background:conic-gradient(#63f5c6 0 25%,transparent 25% 33%,#ff72b6 33% 58%,transparent 58% 66%,#5beaff 66% 91%,transparent 91%);
+        animation:sky-flow .95s linear infinite;
+      }
+      [data-busy=true] .sky-orb::before {
+        inset:3px; background:radial-gradient(circle,#92ffe1 0 14%,#161835 20%); mix-blend-mode:normal; animation:none;
+      }
+      [data-busy=true] .sky-orb::after, [data-busy=true] .sky-orb i,
+      [data-speaking=true] .sky-orb i { display:none }
+      [data-speaking=true] .sky-orb::after {
+        background:none; border-radius:0; inset:2px;
+        background-color:white; transform:scaleY(var(--voice)); transition:transform 100ms linear;
+        clip-path:polygon(0 40%,10% 40%,10% 60%,0 60%,0 40%,18% 40%,18% 23%,29% 23%,29% 77%,18% 77%,18% 50%,39% 50%,39% 3%,51% 3%,51% 97%,39% 97%,39% 50%,61% 50%,61% 17%,73% 17%,73% 83%,61% 83%,61% 50%,84% 50%,84% 35%,96% 35%,96% 65%,84% 65%,84% 50%,0 50%);
+      }
       @keyframes sky-flow { to { transform:rotate(360deg) } }
       @keyframes sky-breathe { to { transform:scale(1.08); box-shadow:inset 0 0 2px #fff,0 0 9px #977aff99 } }
       @keyframes sky-wave { to { scale:1 .48; rotate:26deg } }
       @media (prefers-reduced-motion:reduce) {
         .sky-orb, .sky-orb::before, .sky-orb i { animation:none !important }
+        [data-speaking=true] .sky-orb::after { transition:none; transform:scaleY(.75) }
       }
     `
     const style = {
@@ -65,7 +80,7 @@ window.__ModuleLoader__.load({
         // One controller per plugin, independent of composer and route lifetimes.
         let current, attempted = false
         const listeners = new Set()
-        let snapshot = {open:false, running:false, error:''}
+        let snapshot = {open:false, running:false, level:0, error:''}
         function update(patch) {
           snapshot = {...snapshot, ...patch}
           for (const notify of listeners) notify()
@@ -86,7 +101,7 @@ window.__ModuleLoader__.load({
           current = undefined
           old.abort.abort()
           call(old, 'close').catch(() => {})
-          update({open:false})
+          update({open:false,running:false,level:0})
         }
         ctx.effect(() => disconnect)
         async function toggle(compact = false) {
@@ -110,7 +125,8 @@ window.__ModuleLoader__.load({
                 if (panel.expand) await call(panel,'expand')
               }
               if (event.action === 'expanded' || event.action === 'compact') update({open:event.action === 'expanded'})
-              if (typeof event.running === 'boolean') update({running:event.running})
+              if (event.action === 'meter') update({level:Number(event.level)})
+              if (typeof event.running === 'boolean') update({running:event.running,level:0})
               event = await call(panel,'next')
             }
           } catch (error) {
@@ -211,7 +227,7 @@ window.__ModuleLoader__.load({
             h('span', {role:'status'}, status))
         }
         function Skydive() {
-          const {open,running,error:message,header,settingsHost} = React.useSyncExternalStore(subscribe, () => snapshot)
+          const {open,running,level,error:message,header,settingsHost} = React.useSyncExternalStore(subscribe, () => snapshot)
           const host = settingsHost || header
           const [options, setOptions] = React.useState(false)
           const [vision, setVision] = React.useState(false)
@@ -236,10 +252,10 @@ window.__ModuleLoader__.load({
               title:(error ? message : label + ' · 打开即聆听') + ' · 右键查看更多选项',
               onContextMenu:showOptions,
               onClick:event => event.shiftKey ? showOptions(event) : toggle(),
-              'data-busy':running,
+              'data-busy':running, 'data-speaking':!running && level > 0,
               style:{...(!host && {position:'fixed',top:11,right:50,zIndex:20}),
                 boxShadow:error ? '0 0 0 2px #ed7062' : 'none'},
-            }, h('span',{className:'sky-orb','aria-hidden':true},h('i'),h('i')))
+            }, h('span',{className:'sky-orb','aria-hidden':true,style:{'--voice':0.22+level/10}},h('i'),h('i')))
           return h(React.Fragment, null,
             h('style',null,orbStyle),
             host ? createPortal(launcher, host) : launcher,

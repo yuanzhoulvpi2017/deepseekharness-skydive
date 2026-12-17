@@ -75,7 +75,7 @@ async function waitForRequest(text) {
 async function run() {
   const cwd = join(dir, 'sample-repo');
   mkdirSync(cwd);
-  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.8.4.tgz')
+  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.8.5.tgz')
   if (process.env.SKYDIVE_TEST) {
     // Compile test actions into a disposable copy only. The shipped helper has no test channel.
     bundle = join(dir, 'plugin')
@@ -204,7 +204,9 @@ async function run() {
   }
   if (process.env.SKYDIVE_TEST) {
     await button('关闭悬浮窗').waitFor()
+    await q('[data-skydive][data-speaking=true]').waitFor()
     await waitForRequest('任务：打开计算器')
+    await q('[data-skydive][data-busy=true][data-speaking=false]').waitFor()
     assert.equal(await page.getByText(/任务：打开计算器/).count(), 0)
     await page.getByText('插件', {exact:true}).first().click()
     await page.getByText('dsh-skydive', {exact:true}).first().waitFor()

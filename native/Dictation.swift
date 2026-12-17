@@ -1,5 +1,6 @@
 import AVFoundation
 import Speech
+import Accelerate
 
 final class Dictation {
     private let engine = AVAudioEngine()
@@ -9,6 +10,7 @@ final class Dictation {
     private var installed = false
     private var timeout: Timer?
     private(set) var active = false
+    var level: (CGFloat) -> Void = { _ in }
     var started: () -> Void = {}
     var finalized: () -> Void = {}
     var update: (String) -> Void = { _ in }
@@ -61,6 +63,13 @@ final class Dictation {
         guard format.sampleRate > 0, format.channelCount > 0 else { return stop("找不到麦克风") }
         node.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             request.append(buffer)
+            guard buffer.frameLength > 0, let samples = buffer.floatChannelData?[0] else { return }
+            var rms: Float = 0
+            vDSP_rmsqv(samples, 1, &rms, vDSP_Length(buffer.frameLength))
+            let value = CGFloat(min(1, max(0, (20 * log10(max(rms, 0.00001)) + 52) / 35)))
+            DispatchQueue.main.async {
+                if id == self.generation { self.level(value) }
+            }
         }
         installed = true
         do { try engine.start() } catch { return stop(error.localizedDescription) }

@@ -34,7 +34,7 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         skydive.speech.started()
         precondition(skydive.panel.isVisible && !skydive.dock.isVisible)
         precondition(skydive.panel.frame.height == 60)
-        precondition(skydive.panel.contentView!.subviews.filter { !$0.isHidden }.count == 1)
+        precondition(skydive.orb.state == .listening && !skydive.orb.isHidden)
         precondition(skydive.optionsMenu().item(withTitle: "新会话") != nil)
         let canvas = InkCanvas(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
         for pen in Pen.allCases {
@@ -54,6 +54,7 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         precondition(skydive.speech.active && skydive.continuous)
         skydive.field.beginTyping()
         precondition(!skydive.speech.active && skydive.field.isEditable)
+        precondition(skydive.orb.state == .hidden)
         skydive.field.stringValue = "草稿"
         skydive.toggle()
         skydive.toggle()
@@ -62,6 +63,18 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         skydive.toggle()
         skydive.toggle()
         precondition(skydive.speech.active && skydive.continuous)
+        skydive.speech.level(0.9)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            precondition(skydive.orb.amplitude > 0.25)
+            if let file = CommandLine.arguments.last, file.hasSuffix(".png"),
+               let view = skydive.panel.contentView,
+               let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                let path = URL(fileURLWithPath: file).deletingLastPathComponent().appendingPathComponent("voice-preview.png")
+                try? bitmap.representation(using: .png, properties: [:])?.write(to: path)
+            }
+            skydive.speech.level(0)
+        }
         skydive.speech.update("打开")
         skydive.speech.update("打开计算器")
     case 1:
@@ -99,6 +112,8 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         precondition(skydive.speech.active && skydive.continuous)
         precondition(!skydive.cancel.isHidden && skydive.activity.stringValue.contains("运行中"))
         precondition(skydive.expand.title.contains("运行中"))
+        skydive.speech.level(1)
+        precondition(skydive.orb.state == .running && skydive.orb.amplitude == 0)
         if let file = CommandLine.arguments.last, file.hasSuffix(".png"),
            let view = skydive.panel.contentView,
            let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
@@ -119,6 +134,10 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         skydive.observer.changed()
     case 6:
         guard skydive.running else { return }
+        skydive.collapse()
+        precondition(skydive.dockOrb.state == .running && skydive.orb.state == .hidden)
+        skydive.show()
+        precondition(skydive.dockOrb.state == .hidden && skydive.orb.state == .running)
         skydive.cancel.performClick(nil)
     case 7:
         guard !skydive.running else { return }

@@ -40,6 +40,8 @@ export function apply(ctx) {
     const panel = { token, server, directory, queue: [] }
     panel.notify = event => {
       if (panel.resolve) panel.resolve(success(event))
+      else if (event.action === 'meter' && panel.queue.at(-1)?.action === 'meter')
+        panel.queue[panel.queue.length-1] = event
       else panel.queue.push(event)
     }
     active = panel
