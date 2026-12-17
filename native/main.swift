@@ -27,6 +27,15 @@ final class Panel: NSPanel {
 }
 
 final class CommandField: NSTextField {
+    override var placeholderString: String? {
+        get { placeholderAttributedString?.string }
+        set {
+            placeholderAttributedString = newValue.map {
+                NSAttributedString(string: $0, attributes: [.foregroundColor: SkydiveStyle.secondary,
+                                                           .font: font ?? NSFont.systemFont(ofSize: 17)])
+            }
+        }
+    }
     var beginTyping: () -> Void = {}
     override func mouseDown(with event: NSEvent) {
         beginTyping()
@@ -116,18 +125,18 @@ final class Skydive: NSObject, NSApplicationDelegate {
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.appearance = NSAppearance(named: .darkAqua)
+        panel.appearance = NSAppearance(named: .aqua)
         let root = SkySurface(frame: NSRect(x: 0, y: 0, width: 600, height: 60))
         panel.hasShadow = true
         panel.title = "dsh-skydive"
         panel.contentView = root
         questionLabel.font = .systemFont(ofSize: 14, weight: .medium)
-        questionLabel.textColor = SkydiveStyle.mint
+        questionLabel.textColor = SkydiveStyle.ink
         questionLabel.isHidden = true
         root.addSubview(questionLabel)
         activity.lineBreakMode = .byTruncatingMiddle
         activity.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
-        activity.textColor = SkydiveStyle.mint
+        activity.textColor = SkydiveStyle.accent
         cancel.title = ""
         cancel.target = self
         cancel.action = #selector(cancelTurn)
@@ -146,8 +155,8 @@ final class Skydive: NSObject, NSApplicationDelegate {
             button.isBordered = false
             button.wantsLayer = true
             button.layer?.cornerRadius = 12
-            button.layer?.backgroundColor = allow ? SkydiveStyle.mint.cgColor : NSColor.white.withAlphaComponent(0.12).cgColor
-            button.contentTintColor = allow ? SkydiveStyle.background : .white
+            button.layer?.backgroundColor = allow ? SkydiveStyle.accent.cgColor : SkydiveStyle.control.cgColor
+            button.contentTintColor = allow ? .white : SkydiveStyle.ink
             button.isHidden = true
             root.addSubview(button)
         }
@@ -162,7 +171,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         replyText.autoresizingMask = [.width]
         replyText.textContainer?.widthTracksTextView = true
         replyText.font = .systemFont(ofSize: 14)
-        replyText.textColor = .white
+        replyText.textColor = SkydiveStyle.ink
         replyScroll.documentView = replyText
         replyScroll.isHidden = true
         root.addSubview(replyScroll)
@@ -177,7 +186,8 @@ final class Skydive: NSObject, NSApplicationDelegate {
         field.isBezeled = false
         field.drawsBackground = false
         field.controlSize = .large
-        field.backgroundColor = NSColor(srgbRed: 0.09, green: 0.18, blue: 0.18, alpha: 1)
+        field.backgroundColor = SkydiveStyle.frost
+        field.textColor = SkydiveStyle.ink
         field.font = .systemFont(ofSize: 17)
         field.placeholderString = "说出任务，或点这里打字…"
         field.beginTyping = { [weak self] in
@@ -266,7 +276,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         expand.action = #selector(show)
         SkydiveStyle.style(expand, image: SkydiveStyle.orb, hint: "开始对话，展开并开始语音")
         expand.font = .systemFont(ofSize: 14, weight: .semibold)
-        expand.contentTintColor = SkydiveStyle.mint
+        expand.contentTintColor = SkydiveStyle.accent
         expand.layer?.backgroundColor = NSColor.clear.cgColor
         expand.frame = NSRect(x: 8, y: 5, width: 114, height: 38)
         surface.addSubview(expand)
@@ -589,8 +599,8 @@ final class Skydive: NSObject, NSApplicationDelegate {
                 button.isBordered = false
                 button.wantsLayer = true
                 button.layer?.cornerRadius = 12
-                button.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.12).cgColor
-                button.contentTintColor = .white
+                button.layer?.backgroundColor = SkydiveStyle.control.cgColor
+                button.contentTintColor = SkydiveStyle.ink
                 panel.contentView?.addSubview(button)
                 choiceButtons.append(button)
             }
@@ -713,6 +723,9 @@ final class Skydive: NSObject, NSApplicationDelegate {
 
     func transcript(_ words: String) {
         field.stringValue = prefix + words
+        if let editor = field.currentEditor(), !editor.isEditable {
+            editor.selectedRange = NSRange(location: editor.string.utf16.count, length: 0)
+        }
         guard continuous else { return }
         silence?.invalidate()
         let command = words.trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))

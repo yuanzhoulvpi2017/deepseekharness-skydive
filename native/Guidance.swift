@@ -35,8 +35,8 @@ final class Guidance {
         marker.wantsLayer = true
         marker.layer?.cornerRadius = 12
         marker.layer?.borderWidth = 3
-        marker.layer?.borderColor = NSColor.systemOrange.cgColor
-        marker.layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(0.2).cgColor
+        marker.layer?.borderColor = SkydiveStyle.blue.cgColor
+        marker.layer?.backgroundColor = SkydiveStyle.blue.withAlphaComponent(0.2).cgColor
         for view in [preview, caption, marker] { window.contentView?.addSubview(view) }
     }
 
@@ -138,7 +138,7 @@ struct GuideTarget {
 final class GuideRing: NSView {
     override func draw(_ dirtyRect: NSRect) {
         for (inset, width, color) in [(4.0, 7.0, NSColor.black.withAlphaComponent(0.5)),
-                                      (4.0, 3.5, SkydiveStyle.mint)] {
+                                      (4.0, 3.5, SkydiveStyle.sky)] {
             let path = NSBezierPath(ovalIn:bounds.insetBy(dx:inset,dy:inset))
             path.lineWidth = width
             color.setStroke()

@@ -89,7 +89,7 @@ async function waitForRequest(text) {
 async function run() {
   const cwd = join(dir, 'sample-repo');
   mkdirSync(cwd);
-  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.9.1.tgz')
+  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.9.2.tgz')
   if (process.env.SKYDIVE_TEST) {
     // Compile test actions into a disposable copy only. The shipped helper has no test channel.
     bundle = join(dir, 'plugin')

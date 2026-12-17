@@ -1,9 +1,13 @@
 import AppKit
 
 enum SkydiveStyle {
-    static let background = NSColor(srgbRed: 0.045, green: 0.115, blue: 0.122, alpha: 0.98)
-    static let mint = NSColor(srgbRed: 0.42, green: 0.95, blue: 0.80, alpha: 1)
-    static let secondary = NSColor(srgbRed: 0.71, green: 0.81, blue: 0.81, alpha: 1)
+    static let ink = NSColor(srgbRed: 0.14, green: 0.20, blue: 0.32, alpha: 1)
+    static let secondary = NSColor(srgbRed: 0.31, green: 0.38, blue: 0.48, alpha: 1)
+    static let accent = NSColor(srgbRed: 0.21, green: 0.37, blue: 0.69, alpha: 1)
+    static let blue = NSColor(srgbRed: 0.27, green: 0.46, blue: 0.87, alpha: 1)
+    static let sky = NSColor(srgbRed: 0.68, green: 0.81, blue: 0.99, alpha: 1)
+    static let frost = NSColor(srgbRed: 0.91, green: 0.95, blue: 1, alpha: 1)
+    static let control = accent.withAlphaComponent(0.085)
 
     static func style(_ button: NSButton, symbol: String, hint: String) {
         style(button, image: NSImage(systemSymbolName: symbol, accessibilityDescription: hint), hint: hint)
@@ -11,17 +15,17 @@ enum SkydiveStyle {
 
     static let orb = NSImage(size: NSSize(width: 24, height: 24), flipped: false) { bounds in
         let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.5, dy: 0.5))
-        NSGradient(colors: [.cyan, .systemBlue, .systemPurple, .systemPink])?.draw(in: circle, angle: 55)
+        NSGradient(colors: [accent, blue, sky, frost])?.draw(in: circle, angle: 55)
         NSColor.white.withAlphaComponent(0.6).setStroke()
         circle.stroke()
-        for (angle, color) in [(-32.0, NSColor.cyan), (32.0, NSColor.systemPink)] {
+        for (angle, color) in [(-32.0, sky), (32.0, frost)] {
             let wave = NSBezierPath(ovalIn: NSRect(x: 1.5, y: 7.5, width: 21, height: 9))
             var turn = AffineTransform()
             turn.translate(x: 12, y: 12)
             turn.rotate(byDegrees: angle)
             turn.translate(x: -12, y: -12)
             wave.transform(using: turn)
-            NSGradient(colors: [color, .white, color])?.draw(in: wave, angle: angle)
+            NSGradient(colors: [color.withAlphaComponent(0.15), NSColor.white.withAlphaComponent(0.55), color.withAlphaComponent(0.2)])?.draw(in: wave, angle: angle)
             NSColor.white.withAlphaComponent(0.72).setStroke()
             wave.lineWidth = 0.65
             wave.stroke()
@@ -34,9 +38,9 @@ enum SkydiveStyle {
         button.wantsLayer = true
         button.layer?.cornerRadius = 15
         button.layer?.cornerCurve = .continuous
-        button.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.06).cgColor
+        button.layer?.backgroundColor = control.cgColor
         button.font = .systemFont(ofSize: 12, weight: .medium)
-        button.contentTintColor = .white
+        button.contentTintColor = secondary
         button.image = image
         button.imageHugsTitle = true
         button.imagePosition = button.title.isEmpty ? .imageOnly : .imageLeading
@@ -47,15 +51,49 @@ enum SkydiveStyle {
 
 final class SkySurface: NSView {
     override var mouseDownCanMoveWindow: Bool { true }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        appearance = NSAppearance(named: .aqua)
+        let effect: NSView
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView(frame: bounds)
+            glass.cornerRadius = 23
+            glass.style = .regular
+            effect = glass
+        } else {
+            let blur = NSVisualEffectView(frame: bounds)
+            blur.blendingMode = .behindWindow
+            blur.material = .popover
+            blur.state = .active
+            blur.wantsLayer = true
+            blur.layer?.cornerRadius = 23
+            blur.layer?.masksToBounds = true
+            effect = blur
+        }
+        for view in [effect, SkyTint(frame: bounds)] {
+            view.autoresizingMask = [.width, .height]
+            addSubview(view)
+        }
+    }
+    required init?(coder: NSCoder) { fatalError("Use init(frame:)") }
+}
+
+// Keep a legible blue-white surface even above a dark or highly detailed window.
+private final class SkyTint: NSView {
+    override var mouseDownCanMoveWindow: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
-        let r: CGFloat = 23
-        let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.6, dy: 0.6), xRadius: r, yRadius: r)
+        let solid = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 22.5, yRadius: 22.5)
         NSGradient(colors: [
-            NSColor(srgbRed: 0.10, green: 0.25, blue: 0.26, alpha: 0.99),
-            NSColor(srgbRed: 0.061, green: 0.087, blue: 0.125, alpha: 0.99),
-            NSColor(srgbRed: 0.119, green: 0.12, blue: 0.20, alpha: 0.99)
-        ])?.draw(in: outline, angle: -18)
-        NSColor.white.withAlphaComponent(0.22).setStroke()
+            NSColor.white.withAlphaComponent(solid ? 1 : 0.70),
+            SkydiveStyle.frost.withAlphaComponent(solid ? 1 : 0.52),
+            NSColor(srgbRed: 0.83, green: 0.89, blue: 0.99, alpha: solid ? 1 : 0.58)
+        ])?.draw(in: outline, angle: -21)
+        NSColor.white.withAlphaComponent(0.88).setStroke()
+        outline.stroke()
+        SkydiveStyle.accent.withAlphaComponent(0.13).setStroke()
+        outline.lineWidth = 0.5
         outline.stroke()
     }
 }
@@ -115,9 +153,10 @@ final class ActivityOrb: NSView {
         let c = bounds.midX
         let center = NSPoint(x:c,y:c)
         let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 2, dy: 2))
-        NSGradient(colors: [.systemIndigo, SkydiveStyle.background, .systemPurple])?.draw(in: circle, angle: 65)
+        SkydiveStyle.control.setFill()
+        circle.fill()
         if state == .running {
-            for (index, color) in [NSColor.cyan, .systemPink, SkydiveStyle.mint].enumerated() {
+            for (index, color) in [SkydiveStyle.accent, SkydiveStyle.blue, SkydiveStyle.sky].enumerated() {
                 let arc = NSBezierPath()
                 let a = CGFloat(index * 120) - phase * 180 / .pi
                 arc.appendArc(withCenter: center, radius: c-2, startAngle: a, endAngle: a+89)
@@ -126,13 +165,14 @@ final class ActivityOrb: NSView {
                 color.setStroke()
                 arc.stroke()
             }
-            SkydiveStyle.mint.setFill()
+            SkydiveStyle.blue.setFill()
             NSBezierPath(ovalIn: bounds.insetBy(dx:c-2,dy:c-2)).fill()
             return
         }
-        SkydiveStyle.mint.withAlphaComponent(0.6 + 0.4 * amplitude).setStroke()
+        NSGradient(colors: [SkydiveStyle.accent, SkydiveStyle.blue, SkydiveStyle.sky])?.draw(in: circle, angle: 65)
+        NSColor.white.withAlphaComponent(0.8).setStroke()
         circle.stroke()
-        for (i, color) in [NSColor.systemPink, .cyan, .white].enumerated() {
+        for (i, color) in [SkydiveStyle.sky, SkydiveStyle.frost, .white].enumerated() {
             let wave = NSBezierPath()
             for j in 0...48 {
                 let t = CGFloat(j)/48

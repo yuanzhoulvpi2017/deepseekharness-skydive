@@ -1,12 +1,14 @@
-# dsh-skydive 0.9.1
+# dsh-skydive 0.9.2
 
 用文字或中文语音指挥 DeepSeek Harness 操作 Mac，在执行中随时补充指令。打开看屏指导可以边操作边看提示，桌面画笔支持自由画线、直线、箭头和圈选。
+
+浮窗采用雾蓝色玻璃底和深蓝灰文字。macOS 26 及以上使用原生 Liquid Glass，旧版使用背景模糊。系统开启「降低透明度」后使用实色底。
 
 ![开始对话浮条](dock-preview.png)
 
 ![dsh-skydive 原生悬浮窗](panel-preview.png)
 
-[获取 macOS 安装包](dist/yuanzhoulvpi2017-dsh-skydive-0.9.1.tgz)
+[获取 macOS 安装包](dist/yuanzhoulvpi2017-dsh-skydive-0.9.2.tgz)
 
 ## 边看边调整
 

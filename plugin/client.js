@@ -15,32 +15,32 @@ window.__ModuleLoader__.load({
       [data-skydive]:focus-visible { outline:2px solid #759fff; outline-offset:2px }
       [data-skydive] .sky-orb {
         width:23px; height:23px; position:relative; border-radius:50%; isolation:isolate;
-        background:radial-gradient(circle at 48% 42%,#443499,#0a0b38 61%,#397dce 92%);
-        box-shadow:inset 0 0 2px #c4faff,0 0 6px #528aff66;
+        background:radial-gradient(circle at 38% 22%,#d7e7ff,#668fdf 53%,#355eac 92%);
+        box-shadow:inset 0 0 2px #fff,0 1px 4px #355eac38;
         animation:sky-breathe var(--pulse) ease-in-out infinite alternate;
       }
       .sky-orb::before, .sky-orb::after, .sky-orb i {
         content:""; position:absolute; inset:0; border-radius:50%; mix-blend-mode:screen;
       }
       .sky-orb::before {
-        background:conic-gradient(from 30deg,#fc259f,transparent 21%,#4a44ff 35%,#1efff2 55%,transparent 74%,#fc259f);
+        background:conic-gradient(from 30deg,#91b8f380,transparent 21%,#527ccd55 35%,#e7f1ff80 55%,transparent 74%,#91b8f380);
         animation:sky-flow var(--flow) linear infinite;
       }
       .sky-orb::after {
-        background:radial-gradient(ellipse 45% 19% at center,white 3%,#6fffee 35%,transparent 97%),
+        background:radial-gradient(ellipse 45% 19% at center,white 3%,#c3d8ff 35%,transparent 97%),
           radial-gradient(ellipse 47% 21% at 55% 15%,#ffffffaa,transparent);
       }
       .sky-orb i {
-        inset:25% 4%; border:1px solid #91ffff; box-shadow:inset 0 0 5px 1px #15cdc8;
+        inset:25% 4%; border:1px solid #d9ebff; box-shadow:inset 0 0 5px 1px #8bb8ed;
         transform:rotate(-34deg); animation:sky-wave var(--pulse) ease-in-out infinite alternate;
       }
-      .sky-orb i+i { border-color:#ffb5ee; box-shadow:inset 0 0 5px 1px #fb248c; transform:rotate(38deg); animation-direction:alternate-reverse }
+      .sky-orb i+i { border-color:#f1f6ff; box-shadow:inset 0 0 5px 1px #abc2ff; transform:rotate(38deg); animation-direction:alternate-reverse }
       [data-skydive][data-busy=true] .sky-orb {
-        background:conic-gradient(#63f5c6 0 25%,transparent 25% 33%,#ff72b6 33% 58%,transparent 58% 66%,#5beaff 66% 91%,transparent 91%);
+        background:conic-gradient(#4875cc 0 25%,transparent 25% 33%,#85a7e2 33% 58%,transparent 58% 66%,#bad6ff 66% 91%,transparent 91%);
         animation:sky-flow .95s linear infinite;
       }
       [data-busy=true] .sky-orb::before {
-        inset:3px; background:radial-gradient(circle,#92ffe1 0 14%,#161835 20%); mix-blend-mode:normal; animation:none;
+        inset:3px; background:radial-gradient(circle,#4575da 0 14%,#e5efff 20%); mix-blend-mode:normal; animation:none;
       }
       [data-busy=true] .sky-orb::after, [data-busy=true] .sky-orb i,
       [data-speaking=true] .sky-orb i { display:none }
@@ -49,8 +49,18 @@ window.__ModuleLoader__.load({
         background-color:white; transform:scaleY(var(--voice)); transition:transform 100ms linear;
         clip-path:polygon(0 40%,10% 40%,10% 60%,0 60%,0 40%,18% 40%,18% 23%,29% 23%,29% 77%,18% 77%,18% 50%,39% 50%,39% 3%,51% 3%,51% 97%,39% 97%,39% 50%,61% 50%,61% 17%,73% 17%,73% 83%,61% 83%,61% 50%,84% 50%,84% 35%,96% 35%,96% 65%,84% 65%,84% 50%,0 50%);
       }
+      .sky-options::backdrop { background:#132a501c }
+      .sky-options :is(input,select) {
+        background:#ffffffbf; color:#243451; padding:6px 9px; box-sizing:border-box;
+        border:1px solid #355eac26; border-radius:10px;
+      }
+      .sky-options input::placeholder { color:#536780 }
+      .sky-options button:enabled:hover { box-shadow:inset 0 0 0 1px #4875cc66 }
+      @media (prefers-reduced-transparency:reduce) {
+        dialog.sky-options { background:#eff5ff !important; backdrop-filter:none !important }
+      }
       @keyframes sky-flow { to { transform:rotate(360deg) } }
-      @keyframes sky-breathe { to { transform:scale(1.08); box-shadow:inset 0 0 2px #fff,0 0 9px #977aff99 } }
+      @keyframes sky-breathe { to { transform:scale(1.05); box-shadow:inset 0 0 2px #fff,0 1px 6px #4875cc55 } }
       @keyframes sky-wave { to { scale:1 .48; rotate:26deg } }
       @media (prefers-reduced-motion:reduce) {
         .sky-orb, .sky-orb::before, .sky-orb i { animation:none !important }
@@ -65,8 +75,8 @@ window.__ModuleLoader__.load({
       return h('button', {
         type: 'button', onClick, disabled,
         style: {
-          border: 'none', borderRadius: 8, padding: '5px 10px', font: 'inherit',
-          background: color || 'color-mix(in srgb, currentColor 7%, transparent)',
+          border: 'none', borderRadius: 14, padding: '7px 13px', font: 'inherit',
+          background: color || '#355eac12',
           color: color ? 'white' : 'inherit', opacity: disabled ? 0.48 : 1,
           cursor: disabled ? 'default' : 'pointer',
         },
@@ -259,9 +269,10 @@ window.__ModuleLoader__.load({
           return h(React.Fragment, null,
             h('style',null,orbStyle),
             host ? createPortal(launcher, host) : launcher,
-            h('dialog', {ref:dialog, onClose:() => { setOptions(false); setVision(false) },
-              style:{padding:16,borderRadius:16,border:'1px solid #ffffff30',background:'#112b2b',
-                color:'white',width:vision ? 460 : 'fit-content',maxWidth:'90vw'}},
+            h('dialog', {className:'sky-options',ref:dialog, onClose:() => { setOptions(false); setVision(false) },
+              style:{padding:12,borderRadius:22,border:'1px solid #ffffffde',background:'linear-gradient(145deg,#fffffff2,#dfebffdf)',
+                backdropFilter:'blur(24px)',boxShadow:'0 10px 36px #263f6e26',colorScheme:'light',
+                color:'#243451',width:vision ? 460 : 'fit-content',maxWidth:'90vw'}},
               options && h('div',{style},
                 error && h('span',{role:'alert'},message),
                 vision ? h(Vision,{draft}) : h(React.Fragment,null,

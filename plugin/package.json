@@ -1,6 +1,6 @@
 {
   "name": "@yuanzhoulvpi2017/dsh-skydive",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "private": true,
   "type": "module",
   "description": "Desktop actions and live corrections for DeepSeek Harness",

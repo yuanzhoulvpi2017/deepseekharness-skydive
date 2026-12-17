@@ -110,10 +110,7 @@ final class Ink: NSObject {
         layer.hasShadow = false
         layer.contentView = canvas
         palette.isMovableByWindowBackground = true
-        let bar = NSView(frame: NSRect(x: 0, y: 0, width: 426, height: 48))
-        bar.wantsLayer = true
-        bar.layer?.cornerRadius = 16
-        bar.layer?.backgroundColor = SkydiveStyle.background.cgColor
+        let bar = SkySurface(frame: NSRect(x: 0, y: 0, width: 426, height: 48))
         palette.contentView = bar
         func item(_ name: String, _ title: String, _ selector: Selector, _ x: Int) -> NSButton {
             let button = NSButton(title: "", target: self, action: selector)
@@ -144,7 +141,7 @@ final class Ink: NSObject {
     @objc private func selectPen(_ sender: NSButton) {
         canvas.pen = Pen(rawValue: sender.tag) ?? .pencil
         for tool in pens {
-            tool.contentTintColor = tool === sender ? canvas.color : .white
+            tool.contentTintColor = tool === sender ? canvas.color : SkydiveStyle.secondary
         }
     }
     @objc private func undo() { canvas.undoStroke() }
