@@ -31,7 +31,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
     let panel = Panel(contentRect: NSRect(x: 0, y: 0, width: 600, height: 60),
                       styleMask: [.borderless, .nonactivatingPanel],
                       backing: .buffered, defer: false)
-    let dock = Panel(contentRect: NSRect(x: 0, y: 0, width: 202, height: 48),
+    let dock = Panel(contentRect: NSRect(x: 0, y: 0, width: 172, height: 48),
                      styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     let expand = NSButton()
     let ink = Ink()
@@ -173,25 +173,26 @@ final class Skydive: NSObject, NSApplicationDelegate {
         dock.appearance = panel.appearance
         let surface = SkySurface(frame: dock.frame)
         dock.contentView = surface
-        expand.title = " dsh-skydive"
+        expand.title = "  开始对话"
         expand.target = self
         expand.action = #selector(show)
-        SkydiveStyle.style(expand, symbol: "waveform", hint: "展开并开始语音")
+        SkydiveStyle.style(expand, image: SkydiveStyle.orb, hint: "开始对话，展开并开始语音")
         expand.font = .systemFont(ofSize: 14, weight: .semibold)
         expand.contentTintColor = SkydiveStyle.mint
         expand.layer?.backgroundColor = NSColor.clear.cgColor
-        expand.frame = NSRect(x: 19, y: 5, width: 134, height: 38)
+        expand.frame = NSRect(x: 8, y: 5, width: 114, height: 38)
         surface.addSubview(expand)
         let dismiss = NSButton()
+        dismiss.title = ""
         dismiss.target = self
         dismiss.action = #selector(quit)
         SkydiveStyle.style(dismiss, symbol: "xmark", hint: "关闭浮条")
-        dismiss.frame = NSRect(x: 160, y: 9, width: 30, height: 30)
+        dismiss.frame = NSRect(x: 132, y: 9, width: 30, height: 30)
         surface.addSubview(dismiss)
         if let screen = NSScreen.main?.visibleFrame {
-            dock.setFrameOrigin(NSPoint(x: screen.midX - 101, y: screen.minY + 28))
+            dock.setFrameOrigin(NSPoint(x: screen.midX - dock.frame.width / 2, y: screen.minY + 28))
         }
-        refresh("点波形开始语音")
+        refresh("点开始对话开启语音")
         dock.orderFrontRegardless()
         emit(["action": "ready", "shortcut": shortcut])
         DispatchQueue.global().async {

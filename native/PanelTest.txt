@@ -21,6 +21,15 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
     case 0:
         guard skydive.dock.isVisible else { return }
         precondition(!skydive.speech.active)
+        let dockView = skydive.dock.contentView!
+        let close = dockView.subviews.compactMap { $0 as? NSButton }.first { $0 !== skydive.expand }!
+        precondition(close.title.isEmpty && close.imagePosition == .imageOnly && close.image != nil)
+        if let file = CommandLine.arguments.last, file.hasSuffix(".png"),
+           let bitmap = dockView.bitmapImageRepForCachingDisplay(in: dockView.bounds) {
+            dockView.cacheDisplay(in: dockView.bounds, to: bitmap)
+            let path = URL(fileURLWithPath: file).deletingLastPathComponent().appendingPathComponent("dock-preview.png")
+            try? bitmap.representation(using: .png, properties: [:])?.write(to: path)
+        }
         skydive.expand.performClick(nil)
         skydive.speech.started()
         precondition(skydive.panel.isVisible && !skydive.dock.isVisible)
