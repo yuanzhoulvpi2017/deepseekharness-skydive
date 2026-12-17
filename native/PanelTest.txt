@@ -104,13 +104,10 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
             return
         }
         guard skydive.questionId != nil else { return }
-        precondition(skydive.questionLabel.stringValue == "需要哪种模式？ · 标准模式 / 科学模式")
-        precondition(!skydive.speech.active && !skydive.continuous)
-        skydive.dictate()
-        skydive.speech.update("标准模式")
-        skydive.dictate()
-        precondition(skydive.field.isEditable)
-        skydive.submit()
+        precondition(skydive.questionLabel.stringValue == "需要哪种模式？")
+        precondition(!skydive.speech.active && skydive.field.isHidden)
+        precondition(skydive.choiceButtons.map { $0.title } == ["标准模式","科学模式"])
+        skydive.choiceButtons[0].performClick(nil)
     case 2:
         guard skydive.questionId == nil && skydive.field.stringValue.isEmpty else { return }
         precondition(skydive.continuous && skydive.speech.active)
@@ -260,10 +257,16 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
     case 20:
         guard !skydive.running && skydive.replyText.string.contains("第三轮完成") else { return }
         precondition(skydive.continuous && skydive.speech.active)
+        skydive.mode = 0
+        skydive.speech.update("你帮我看一下到底是杭州还是北京的")
+        skydive.speech.finalized()
+    case 21:
+        guard !skydive.running && skydive.replyText.string.contains("上次显示北京") else { return }
+        precondition(skydive.questionId == nil && skydive.speech.active)
         skydive.listeningSince -= 55
         skydive.speech.stop(renewable: true)
         skydive.collapse()
-    case 21:
+    case 22:
         precondition(!skydive.speech.active && !skydive.continuous && skydive.renewal == nil)
         skydive.quit()
     default: return

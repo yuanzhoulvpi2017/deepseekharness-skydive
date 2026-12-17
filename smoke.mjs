@@ -22,6 +22,14 @@ function sendText(res, content, complete = false) {
   }
   frame('message_start', {message:{id:'msg_test',type:'message',role:'assistant',content:[],model:'deepseek-v4-pro',
     stop_reason:null,stop_sequence:null,usage:{input_tokens:1,output_tokens:0}}})
+  if (typeof content === 'object') {
+    frame('content_block_start',{index:0,content_block:{type:'tool_use',id:'call_weather',name:'ask_user_question',input:{}}})
+    frame('content_block_delta',{index:0,delta:{type:'input_json_delta',partial_json:JSON.stringify(content)}})
+    frame('content_block_stop',{index:0})
+    frame('message_delta',{delta:{stop_reason:'tool_use',stop_sequence:null},usage:{output_tokens:10}})
+    frame('message_stop',{})
+    return res.end()
+  }
   frame('content_block_start', {index:0,content_block:{type:'text',text:''}})
   frame('content_block_delta', {index:0,delta:{type:'text_delta',text:content}})
   if (complete) {
@@ -44,6 +52,10 @@ const mock = createServer(async (req, res) => {
   if (req.method === 'GET') res.end(JSON.stringify({data:[{id:'deepseek-v4-pro'}]}))
   else {
     res.writeHead(200, {'Content-Type':'text/event-stream'}).flushHeaders()
+    if (process.env.SKYDIVE_TEST && body.includes('到底是杭州还是北京的')) {
+      if (body.includes('call_weather')) return sendText(res,'上次显示北京',true)
+      return sendText(res,{questions:[{id:'weather_city',header:'确认地点',question:'杭州还是北京？',options:[{label:'杭州'},{label:'北京'}]}]})
+    }
     if (process.env.SKYDIVE_TEST && body.includes('提问：接着做')) return sendText(res,'第三轮完成',true)
     if (process.env.SKYDIVE_TEST && body.includes('提问：再说一遍')) return sendText(res,'第二轮完成',true)
     if (process.env.SKYDIVE_TEST && body.includes('提问：介绍一下科学模式')) {
@@ -77,7 +89,7 @@ async function waitForRequest(text) {
 async function run() {
   const cwd = join(dir, 'sample-repo');
   mkdirSync(cwd);
-  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.9.0.tgz')
+  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.9.1.tgz')
   if (process.env.SKYDIVE_TEST) {
     // Compile test actions into a disposable copy only. The shipped helper has no test channel.
     bundle = join(dir, 'plugin')
@@ -89,7 +101,6 @@ async function run() {
     // Exercise the installed DSH question waterfall without a real model or account.
     const questions = join(bundle, 'questions.js')
     writeFileSync(questions, readFileSync(questions,'utf8')
-      .replace("ctx.on('agent/pre-step', (", "ctx.on('agent/pre-step', async (")
       .replace('      panel.armed = undefined', `      panel.armed = undefined
       if (!panel.testAsked) {
         panel.testAsked = true
@@ -100,7 +111,7 @@ async function run() {
         }]})
         if (decision.answers[0]?.selected[0] !== remember.approve) throw Error('Bad test decision')
         const response = await ctx.userQuestions.ask({agent, questions:[{id:'mode',question:'需要哪种模式？',options:[{label:'标准模式'},{label:'科学模式'}]}]})
-        if (response.answers[0]?.id !== 'mode' || response.answers[0]?.custom !== '标准模式') throw Error('Bad answer')
+        if (response.answers[0]?.id !== 'mode' || response.answers[0]?.selected[0] !== '标准模式') throw Error('Bad answer')
       }`))
     // Record only admitted requests in the disposable host.
     const backend = join(bundle, 'agent.js')
@@ -219,16 +230,24 @@ async function run() {
     await launcher.waitFor()
     await waitForRequest('提问：介绍一下科学模式')
     await waitForRequest('提问：接着做')
+    await waitForRequest('call_weather')
     assert(requests.find(body => body.includes('提问：接着做')).includes('第二轮完成'))
-    for (const task of ['任务：打开计算器','问题：如何切换模式','提问：介绍一下科学模式']) {
+    for (const [task, tools] of [
+      ['任务：打开计算器',['ask_user_question','cua_run_code','web_fetch','web_search']],
+      ['问题：如何切换模式',['cua_run_code']],
+      ['提问：介绍一下科学模式',['cua_run_code']],
+      ['到底是杭州还是北京的',['cua_run_code','web_fetch','web_search']],
+    ]) {
       const body = JSON.parse(requests.find(body => body.includes(task)))
+      assert.deepEqual(body.tools.map(t => t.name).sort(), tools)
+      assert(!JSON.stringify(body).includes('<available_skills>'))
       assert.equal(body.thinking?.type, 'disabled', task + ' thinking=' + JSON.stringify(body.thinking))
     }
     await button('打开悬浮窗').waitFor()
     assert(!await launcher.getAttribute('title').then(value => value.includes('意外退出')))
     assert.deepEqual(errors, [])
     const admissions = [...hostLog.matchAll(/SKYTEST (session-[\w-]+) (\w+)/g)]
-    assert.deepEqual(admissions.map(m=>m[2]), ['execute','steer','observe','ask','ask','ask'])
+    assert.deepEqual(admissions.map(m=>m[2]), ['execute','steer','observe','ask','ask','ask','execute'])
     assert.equal(new Set(admissions.slice(0,3).map(m=>m[1])).size,1)
     assert.notEqual(admissions[0][1], admissions[3][1])
     assert.equal(new Set(admissions.slice(3).map(m=>m[1])).size,1)

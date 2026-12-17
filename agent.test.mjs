@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { installAgent } from './plugin/agent.js'
 
+const mockCtx = {tools:{getAll:()=>[],guard:()=>()=>{},restrict:()=>()=>{}}}
 const route = {provider:'deepseek-account',model:'deepseek-flash'}
 function agentWithThinking(id, selections) {
-  return {id,model:{
+  return {id,ctx:mockCtx,model:{
     current: () => selections.at(-1) ?? {...route,reasoningEffort:'low'},
     select: selection => selections.push(selection)
   }}
@@ -87,6 +88,12 @@ test('fresh session clears replies, ignores old events and preserves mode on cor
   })
   const events = {}, writes = [], requests = []
   const panel = {notify(){}, socket:{writable:true, write:line => writes.push(JSON.parse(line))}}
+  let guard, mask
+  const tools = {
+    getAll:()=>[{name:'skill'},{name:'cua_run_code'}],
+    guard(fn) { guard = fn; return () => { guard = undefined } },
+    restrict(filter) { mask = filter.allow; return () => { mask = undefined } }
+  }
   let creates = 0
   const bridge = installAgent({
     on(name,fn) { events[name] = fn },
@@ -95,7 +102,7 @@ test('fresh session clears replies, ignores old events and preserves mode on cor
     llm:{async resolveCallConfig() {}},
     sessionController:{
       async resolveAgent() {
-        return {agent:{model:{current:()=>undefined, select:choice => assert.deepEqual(choice,{...route,reasoningEffort:'off'})}}}
+        return {agent:{ctx:{tools},model:{current:()=>undefined, select:choice => assert.deepEqual(choice,{...route,reasoningEffort:'off'})}}}
       },
       async create() { return {sessionId:String(++creates)} },
       async rename() {},
@@ -107,11 +114,15 @@ test('fresh session clears replies, ignores old events and preserves mode on cor
   const first = send('ask')
   await assert.rejects(send('newSession'), /先结束/)
   await first
+  assert.deepEqual(mask,[])
+  assert.match(guard({name:'cua_run_code'}),/只问答/)
   status('1','running')
   await assert.rejects(send('newSession'), /先结束/)
   await send('steer')
   assert.match(requests[1], /不要调用工具/)
   status('1','idle')
+  assert.equal(mask,undefined)
+  assert.equal(guard,undefined)
   await send('newSession')
   assert.equal(creates,1)
   assert.equal(panel.armed,undefined)

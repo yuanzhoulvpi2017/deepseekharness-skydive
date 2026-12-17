@@ -66,6 +66,12 @@ final class Skydive: NSObject, NSApplicationDelegate {
     let allowApp = NSButton()
     let alwaysApp = NSButton()
     let denyApp = NSButton()
+    var choiceButtons: [NSButton] = []
+    @objc func chooseReply(_ sender: NSButton) {
+        guard let id = questionId, sender.isEnabled, choiceButtons.contains(sender) else { return }
+        choiceButtons.forEach { $0.isEnabled = false }
+        emit(["action":"choose", "questionId":id, "index":String(sender.tag)])
+    }
     var questionId: String?
     let questionLabel = NSTextField(wrappingLabelWithString: "")
     let replyScroll = NSScrollView()
@@ -489,6 +495,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         let visible = !notice && !replyText.string.isEmpty
         replyScroll.isHidden = !visible
         var height: CGFloat = notice ? 126 : 60
+        if !choiceButtons.isEmpty { height = questionLabel.frame.maxY + 4 }
         if !allowApp.isHidden { height = 116 }
         if visible {
             let measured = replyText.attributedString().boundingRect(
@@ -573,7 +580,23 @@ final class Skydive: NSObject, NSApplicationDelegate {
             pauseForPrompt()
             questionId = id
             questionLabel.stringValue = question
-            questionLabel.frame = NSRect(x: 20, y: 59, width: 560, height: 64)
+            let choices = data["choices"] as? [[String:String]] ?? []
+            for (index, choice) in choices.enumerated() {
+                let button = NSButton(title: choice["label"] ?? "", target: self, action: #selector(chooseReply(_:)))
+                button.tag = index
+                button.toolTip = choice["description"]
+                button.frame = NSRect(x: 20, y: 12 + (choices.count - index - 1) * 39, width: 560, height: 34)
+                button.isBordered = false
+                button.wantsLayer = true
+                button.layer?.cornerRadius = 12
+                button.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.12).cgColor
+                button.contentTintColor = .white
+                panel.contentView?.addSubview(button)
+                choiceButtons.append(button)
+            }
+            field.isHidden = !choices.isEmpty
+            let bottom = choices.isEmpty ? 59 : 16 + 39 * choices.count
+            questionLabel.frame = NSRect(x: 20, y: bottom, width: 560, height: 64)
             questionLabel.isHidden = false
             layoutReply()
             field.placeholderString = "输入回答，或点听写后核对…"
@@ -583,6 +606,9 @@ final class Skydive: NSObject, NSApplicationDelegate {
         if let id = data["dismissQuestion"] as? String, id == questionId {
             speech.stop()
             questionId = nil
+            choiceButtons.forEach { $0.removeFromSuperview() }
+            choiceButtons.removeAll()
+            field.isHidden = false
             questionLabel.isHidden = true
             questionLabel.stringValue = ""
             layoutReply()
@@ -774,7 +800,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
     }
 
     @objc func modeChanged() {
-        refresh(["自动判断是否需要操作电脑", "只用对话回答 · 提示模型不使用工具", "请说明目标窗口和问题 · 提示模型只读观察"][mode])
+        refresh(["自动判断是否需要操作电脑", "只用对话回答 · 工具调用已停用", "请说明目标窗口和问题 · 提示模型只读观察"][mode])
     }
 
     @objc func newSession() {
@@ -799,6 +825,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
     @objc func submit() {
         guard field.isEditable else { return }
         if let id = questionId {
+            guard choiceButtons.isEmpty else { return }
             guard !text.isEmpty, text.count <= 4000 else { return }
             field.isEditable = false
             emit(["action":"answer", "questionId":id, "text":text])

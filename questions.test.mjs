@@ -87,3 +87,20 @@ test('app access requires an explicit supported decision and respects cancellati
   assert.equal(await ask(undefined,{...q,id:'cua-system-input'}),'DSH')
   assert.equal(await ask(undefined,{...q,options:[]}), 'DSH')
 })
+
+test('Skydive omits only the skill catalog and declines redundant verification prompts', async () => {
+  const events = {}, agent = {id:'sky'}
+  const panel = {armed:'核实', verify:true, sessionId:agent.id}
+  installQuestions({on:(name,fn) => { events[name] = fn }}, () => panel)
+  const user = {content:[{type:'text',text:'核实'}]}
+  const skill = {source:{kind:'skill-catalog',form:'invocation'}}
+  const decision = {startsRequestSeries:true, messages:[user,skill,{source:{kind:'skill-catalog',form:'catalog'}}]}
+  const step = other => events['agent/pre-step']({agent:other,turn:1,messages:[user]},()=>decision)
+  assert.deepEqual(await step(agent), {...decision,messages:[user,skill]})
+  assert.equal(await step({id:'other'}),decision)
+  const check = name => events['tools/pre-execute']({agent,name},()=>true)
+  assert.equal((await check('ask_user_question')).kind,'deny')
+  assert.equal(await check('cua_run_code'),true)
+  events['agent/status']({agent,status:'idle'})
+  assert.equal(await check('ask_user_question'),true)
+})

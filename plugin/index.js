@@ -86,6 +86,11 @@ export function apply(ctx) {
               ['session','deny','always'].includes(event.choice)) pending.finish(event.choice)
           return
         }
+        if (event.action === 'choose') {
+          if (panel.expanded && panel.pending?.id === event.questionId && typeof event.index === 'string' && /^\d$/.test(event.index))
+            panel.pending?.choose?.(Number(event.index))
+          return
+        }
         if (event.action === 'answer') {
           if (panel.pending && !panel.pending.approval && panel.pending.id === event.questionId &&
               typeof event.text === 'string' && event.text.length <= 4000 && event.text.trim()) {
