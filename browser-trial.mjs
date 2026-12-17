@@ -15,7 +15,7 @@ mkdirSync(cwd)
 let server
 let request
 try {
-  execFileSync(dsh, ['plugin','--profile','web','add',resolve('dist/yuanzhoulvpi2017-dsh-pilot-0.3.0.tgz'),'--offline'], {env,cwd})
+  execFileSync(dsh, ['plugin','--profile','web','add',resolve('dist/yuanzhoulvpi2017-dsh-pilot-0.4.0.tgz'),'--offline'], {env,cwd})
   writeFileSync(join(home, 'profiles/web/cordis.patch.yml'), '- id: credentials\n  config:\n    path: ' + JSON.stringify(join(homedir(), '.dsh/.credentials.yaml')) + '\n')
   server = spawn(dsh, ['web','--no-open','--host','127.0.0.1','--port','0'], {cwd,env})
   const url = await new Promise((resolve,reject) => {
@@ -34,7 +34,7 @@ try {
   async function rpc(action) {
     const method = 'pilot-vision/' + action
     const r = await request.post(url.origin + '/' + method,{data:{
-      type:'client-request', rpcId:randomUUID(), method:action, payload:{token,mode:'game'},
+      type:'client-request', rpcId:randomUUID(), method:action, payload:{token,url:'https://www.selenium.dev/selenium/web/web-form.html',goal:'只在 Selenium 测试表单中点击 Default checkbox 使它选中。选中后用 DONE 回答状态。不要提交表单，不要操作其他控件。'},
     }})
     if (!r.ok()) throw Error('HTTP ' + r.status())
     const {result} = await r.json()
@@ -45,10 +45,10 @@ try {
   const out = mkdtempSync(join(tmpdir(),'pilot-frames-'))
   console.log(out)
   try {
-    for (let i=0; i<54; i++) {
+    for (let i=0; i<5; i++) {
       const step = await rpc('step')
       writeFileSync(join(out,step.count+'.jpg'),Buffer.from(step.image,'base64'))
-      console.log(step.count,step.action,step.ms)
+      console.log(step.count,step.action,step.ms,step.summary)
       if (step.done) break
     }
   } finally { await rpc('stop').catch(()=>{}) }

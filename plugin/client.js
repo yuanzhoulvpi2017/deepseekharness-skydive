@@ -102,7 +102,6 @@ window.__ModuleLoader__.load({
           return button(open ? '关闭悬浮窗' : '打开悬浮窗', () => { tell(''); toggle() })
         }
         function Vision({draft}) {
-          const [game, setGame] = React.useState(true)
           const [url, setUrl] = React.useState('')
           const [provider, setProvider] = React.useState('deepseek-account')
           const [status, setStatus] = React.useState('')
@@ -133,13 +132,13 @@ window.__ModuleLoader__.load({
             setImage('')
             setStatus('正在打开独立 Chrome…')
             try {
-              await request(run, 'start', {mode:game ? 'game' : 'browser', goal:game ? '' : draft, url, provider})
+              await request(run, 'start', {goal:draft, url, provider})
               while (owner.current === run) {
                 const step = await request(run, 'step')
                 if (owner.current !== run) break
                 setImage('data:image/jpeg;base64,' + step.image)
                 setStatus('第 ' + step.count + ' 步 · ' + step.action + ' · ' + step.ms + ' ms' +
-                  (step.done ? ' · 已结束' : ''))
+                  (step.done ? ' · ' + (step.summary || '已结束') : ''))
                 if (step.done) break
               }
             } catch (error) {
@@ -156,23 +155,18 @@ window.__ModuleLoader__.load({
             setActive(false)
             setStatus('已停止')
           }
-          const valid = game || (url.startsWith('https://') && draft.trim())
+          const valid = url.startsWith('https://') && draft.trim()
           return h('section', {style:{...style, width:'100%', padding:0}},
-            h('select', {disabled:active, value:game ? 'game' : 'web',
-              onChange:e => setGame(e.target.value === 'game'), 'aria-label':'视觉任务'},
-              h('option', {value:'game'}, 'Chrome 恐龙 · 目标超过 150 分'),
-              h('option', {value:'web'}, '浏览器 · 使用下方文字任务')),
             h('select', {disabled:active, value:provider, onChange:e => setProvider(e.target.value),
               'aria-label':'模型来源'},
               h('option', {value:'deepseek-account'}, 'DeepSeek 账号'),
               h('option', {value:'deepseek-official'}, 'DeepSeek API Key')),
-            !game && h('input', {value:url, disabled:active, placeholder:'https://', 'aria-label':'目标网页',
+            h('input', {value:url, disabled:active, placeholder:'https://', 'aria-label':'目标网页',
               onChange:e => setUrl(e.target.value), style:{width:190}}),
             active ? button('停止视觉任务', stop, false, '#b33b42') :
               button('启动纯视觉', start, !valid, '#3462c3'),
             h('small', {style:{width:'100%'}},
-              '独立 Chrome 截图将存入 DSH 附件并发送给 DeepSeek Flash，每次最多 ' + (game ? 54 : 30) + ' 张。',
-              game ? '仅允许空格、等待和结束。' : '允许点击、键入和滚动，请使用公开网页。'),
+              '在下方输入或听写任务，再点启动。独立 Chrome 最多发送 30 张截图至 DeepSeek Flash，截图会存入 DSH 附件。'),
             image && h('img', {alt:'最近一次模型观察', src:image, style:{width:218, borderRadius:8}}),
             h('span', {role:'status'}, status))
         }
@@ -233,6 +227,7 @@ window.__ModuleLoader__.load({
           }
           return h('div', { 'data-pilot': '', style },
             button(expanded ? 'Pilot  −' : 'Pilot  ＋', () => expand(!expanded)),
+            expanded && !vision && panelButton,
             expanded && button(vision ? '返回普通模式' : '纯视觉模式', () => setVision(!vision), running),
             expanded && vision && h(Vision, {draft:input.draft}),
             expanded && !vision && h(React.Fragment, null,
@@ -240,12 +235,11 @@ window.__ModuleLoader__.load({
                 h(React.Fragment, null,
                   button('执行桌面任务', () => perform('execute'), !enabled, '#3462c3'),
                   button('仅指导', () => perform('guide'), !enabled)),
-              panelButton,
               button('语音设置', () => settings('voice')),
               button('电脑控制设置', () => settings('computer'))),
             running && button('停止本轮', () => perform('stop'), pending, '#b33b42'),
             expanded && !vision && h('div', { style: { width: '100%', opacity: 0.76 } },
-              '在下方输入或用麦克风转写，核对后点上方按钮。仅指导通过提示词约束操作。'),
+              '打开悬浮窗可连续说话、调整任务或看屏指导。下方输入框支持文字和 DSH 听写。'),
             message && h('span', { role: 'status' }, message))
         }
         const name = 'conversation.input.dock'

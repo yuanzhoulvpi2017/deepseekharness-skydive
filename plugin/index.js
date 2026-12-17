@@ -1,4 +1,4 @@
-import {installVision} from './vision.js'
+import {guide, installVision} from './vision.js'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
@@ -15,6 +15,7 @@ export function apply(ctx) {
   function close(panel, message) {
     if (active !== panel) return
     active = undefined
+    panel.guide?.abort()
     clearTimeout(panel.lease)
     panel.resolve?.(failure(message))
     panel.child.stdin.end()
@@ -38,6 +39,19 @@ export function apply(ctx) {
     createInterface({ input: child.stdout }).on('line', line => {
       try {
         const event = JSON.parse(line)
+        if (active !== panel) return
+        if (event.action === 'guide' || event.action === 'cancelGuide') {
+          panel.guide?.abort()
+          if (event.action === 'cancelGuide') return
+          const controller = new AbortController()
+          panel.guide = controller
+          const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])
+          guide(ctx, event, signal).catch(error => ({hint:error.message, failed:true})).then(reply => {
+            if (controller.signal.aborted || active !== panel) return
+            child.stdin.write(JSON.stringify({...reply, guideId:event.guideId}) + '\n')
+          })
+          return
+        }
         if (panel.resolve) panel.resolve(success(event))
         else panel.queue.push(event)
       } catch { close(panel, '悬浮窗返回格式错误') }

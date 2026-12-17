@@ -3,11 +3,14 @@ import Speech
 
 final class Dictation {
     private let engine = AVAudioEngine()
+    private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN"))
     private var task: SFSpeechRecognitionTask?
     private var generation = 0
     private var installed = false
     private var timeout: Timer?
-    var active = false
+    private(set) var active = false
+    var finalized: () -> Void = {}
+    var level: (CGFloat) -> Void = { _ in }
     var update: (String) -> Void = { _ in }
     var ended: (String) -> Void = { _ in }
 
@@ -45,7 +48,7 @@ final class Dictation {
     }
 
     private func listen(_ id: Int) {
-        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN")),
+        guard let recognizer,
               recognizer.supportsOnDeviceRecognition, recognizer.isAvailable else {
             return stop("本机中文听写不可用，请用 DSH 语音输入")
         }
@@ -57,6 +60,13 @@ final class Dictation {
         guard format.sampleRate > 0, format.channelCount > 0 else { return stop("找不到麦克风") }
         node.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             request.append(buffer)
+            guard let channel = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
+            let samples = UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength))
+            let sum = samples.reduce(Float(0)) { $0 + $1 * $1 }
+            let amplitude = CGFloat(sqrt(sum / Float(samples.count))) * 9
+            DispatchQueue.main.async {
+                if self.generation == id { self.level(amplitude) }
+            }
         }
         installed = true
         do { try engine.start() } catch { return stop(error.localizedDescription) }
@@ -65,7 +75,7 @@ final class Dictation {
                 guard id == self.generation else { return }
                 if let result { self.update(result.bestTranscription.formattedString) }
                 if let error { self.stop(error.localizedDescription) }
-                else if result?.isFinal == true { self.stop() }
+                else if result?.isFinal == true { self.finalized(); self.stop() }
             }
         }
         timeout = Timer.scheduledTimer(withTimeInterval: 55, repeats: false) { _ in self.stop() }

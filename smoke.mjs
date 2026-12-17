@@ -46,17 +46,20 @@ async function waitForRequest(text) {
 async function run() {
   const cwd = join(dir, 'sample-repo');
   mkdirSync(cwd);
-  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-pilot-0.3.0.tgz')
+  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-pilot-0.4.0.tgz')
   if (process.env.PILOT_TEST) {
     // Compile test actions into a disposable copy only. The shipped helper has no test channel.
     bundle = join(dir, 'plugin')
     cpSync('plugin', bundle, { recursive: true })
     const main = join(dir, 'main.swift')
+    const host = join(bundle, 'index.js')
+    const preview = JSON.stringify(resolve('panel-preview.png'))
+    writeFileSync(host, readFileSync(host, 'utf8').replace('spawn(executable, []', 'spawn(executable, [' + preview + ']'))
     const actions = readFileSync('native/PanelTest.txt', 'utf8')
     writeFileSync(main, readFileSync('native/main.swift', 'utf8').replace('app.run()', actions + '\napp.run()'))
     const app = join(bundle, 'Pilot.app')
     execFileSync('swiftc', ['-swift-version','5','-target','arm64-apple-macosx14.0',
-      '-module-cache-path', join(tmpdir(),'pilot-swift'), main, 'native/Dictation.swift', 'native/Watch.swift',
+      '-module-cache-path', join(tmpdir(),'pilot-swift'), main, 'native/Watch.swift', 'native/Guidance.swift', 'native/Style.swift', 'native/Ink.swift',
       '-o', join(app, 'Contents/MacOS/Pilot')])
     execFileSync('codesign', ['--force','--sign','-',app])
   }
@@ -101,14 +104,14 @@ async function run() {
   await q('[data-pilot] button').first().click()
   await button('纯视觉模式').click()
   await button('启动纯视觉').waitFor()
-  await page.getByLabel('视觉任务').selectOption('web')
   assert(await button('启动纯视觉').isDisabled())
-  await page.getByLabel('视觉任务').selectOption('game')
+  await page.getByLabel('目标网页').fill('https://www.selenium.dev/selenium/web/web-form.html')
   if (process.env.VISION_TEST) {
+    await q('[contenteditable=true]').last().fill('查找网页标题')
     await page.getByLabel('模型来源').selectOption('deepseek-official')
     await button('启动纯视觉').click()
-    await waitForRequest('恐龙游戏').catch(async error => { console.log(await q('[data-pilot]').innerText(), requests.length); throw error })
-    const prompt = JSON.parse(requests.find(body => body.includes('恐龙游戏')))
+    await waitForRequest('查找网页标题').catch(async error => { console.log(await q('[data-pilot]').innerText(), requests.length); throw error })
+    const prompt = JSON.parse(requests.find(body => body.includes('查找网页标题')))
     assert(!prompt.tools?.length)
     assert(prompt.messages.some(message => message.content.some(part => part.type === 'image')))
     await button('停止视觉任务').click()
@@ -127,10 +130,10 @@ async function run() {
       await waitForRequest('任务：打开计算器')
       await waitForRequest('问题：如何切换模式')
       await page.getByText(/新指令继续：改为科学模式/).first().waitFor()
-      await button('打开悬浮窗').waitFor()
+      await page.getByText('悬浮窗已关闭', {exact:true}).waitFor()
       await button('停止本轮').waitFor({state:'hidden'})
       assert.deepEqual(errors, [])
-      console.log('Native controls and window difference test passed')
+      console.log('Voice commands, cancellation, guidance marker and window differences passed')
       return
     }
     await button('关闭悬浮窗').click()

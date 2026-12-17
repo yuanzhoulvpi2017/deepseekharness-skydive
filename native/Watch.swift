@@ -1,8 +1,8 @@
 import ScreenCaptureKit
 import Foundation
+import CoreImage
 
-// The system picker grants access to a single window. Only a small local
-// luminance sample is compared. No screen pixels cross the helper pipe.
+// Local change detection remains separate from opt-in screenshot guidance.
 final class Watch: NSObject, SCContentSharingPickerObserver, SCStreamOutput, SCStreamDelegate {
     private let picker = SCContentSharingPicker.shared
     private var stream: SCStream?
@@ -13,7 +13,16 @@ final class Watch: NSObject, SCContentSharingPickerObserver, SCStreamOutput, SCS
     var status: (String) -> Void = { _ in }
     var changed: () -> Void = {}
 
-    func pick() {
+    private let context = CIContext()
+    private(set) var guiding = false
+    private var latest: CVPixelBuffer?
+    private var followTimer: Timer?
+    var frame: (Data) -> Void = { _ in }
+    var awaitingAnswer = false
+
+    func pick(guide: Bool = false) {
+        guiding = guide
+        awaitingAnswer = false
         active = true
         var config = SCContentSharingPickerConfiguration()
         config.allowedPickerModes = [.singleWindow]
@@ -29,6 +38,9 @@ final class Watch: NSObject, SCContentSharingPickerObserver, SCStreamOutput, SCS
         guard active else { return }
         active = false
         timer?.invalidate()
+        followTimer?.invalidate()
+        latest = nil
+        guiding = false
         picker.remove(self)
         picker.isActive = false
         stream?.stopCapture(completionHandler: nil)
@@ -49,8 +61,11 @@ final class Watch: NSObject, SCContentSharingPickerObserver, SCStreamOutput, SCS
         DispatchQueue.main.async {
             guard self.active, self.stream == nil else { return }
             let config = SCStreamConfiguration()
-            config.width = 160
-            config.height = 100
+            let size = filter.contentRect.size
+            let ratio = min(1, 1200 / max(1, size.width, size.height))
+            config.width = self.guiding ? max(2, Int(size.width * ratio)) : 160
+            config.height = self.guiding ? max(2, Int(size.height * ratio)) : 100
+            config.ignoreShadowsSingleWindow = true
             config.showsCursor = false
             config.minimumFrameInterval = CMTime(value: 1, timescale: 2)
             config.pixelFormat = kCVPixelFormatType_32BGRA
@@ -63,7 +78,12 @@ final class Watch: NSObject, SCContentSharingPickerObserver, SCStreamOutput, SCS
                 DispatchQueue.main.async {
                     guard self.stream === capture else { return }
                     if let error { self.stop(error.localizedDescription) }
-                    else { self.status("观察中 · 画面明显变化后复查一次 · 最长 2 分钟") }
+                    else if self.guiding {
+                        self.followTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
+                            self.checkFrame()
+                        }
+                        self.checkFrame()
+                    } else { self.status("观察中 · 画面明显变化后复查一次 · 最长 2 分钟") }
                 }
             }
         }
@@ -80,18 +100,40 @@ final class Watch: NSObject, SCContentSharingPickerObserver, SCStreamOutput, SCS
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard stream === self.stream, let buffer = sampleBuffer.imageBuffer,
-              CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return }
+              let entries = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+              let values = entries.first,
+              let status = values[SCStreamFrameInfo.status] as? Int,
+              status == SCFrameStatus.complete.rawValue else { return }
+        latest = buffer
+        if !guiding || previous == nil { checkFrame() }
+    }
+
+    private func checkFrame() {
+        guard !awaitingAnswer, let buffer = latest else { return }
+        latest = nil
+        guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return }
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         guard let base = CVPixelBufferGetBaseAddress(buffer) else { return }
+        let width = CVPixelBufferGetWidth(buffer)
+        let height = CVPixelBufferGetHeight(buffer)
         var samples = [UInt8]()
-        for y in stride(from: 0, to: CVPixelBufferGetHeight(buffer), by: 2) {
+        for y in stride(from: 0, to: height, by: max(1, height / 60)) {
             let row = base.advanced(by: y * CVPixelBufferGetBytesPerRow(buffer)).assumingMemoryBound(to: UInt8.self)
-            for x in stride(from: 0, to: CVPixelBufferGetWidth(buffer) * 4, by: 8) {
+            for x in stride(from: 0, to: width * 4, by: 4 * max(1, width / 100)) {
                 samples.append(UInt8((Int(row[x]) + Int(row[x+1]) * 2 + Int(row[x+2])) / 4))
             }
         }
-        guard let previous else { self.previous = samples; return }
-        if Self.differs(previous, samples) {
+        if let previous, !Self.differs(previous, samples) { return }
+        let first = previous == nil
+        previous = samples
+        if guiding {
+            let image = CIImage(cvPixelBuffer: buffer)
+            guard let jpeg = context.jpegRepresentation(of: image, colorSpace: CGColorSpaceCreateDeviceRGB(),
+                options: [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.8])
+                else { return stop("无法转换画面") }
+            awaitingAnswer = true
+            frame(jpeg)
+        } else if !first {
             stop("检测到窗口变化")
             changed()
         }
