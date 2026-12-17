@@ -5,13 +5,21 @@ final class Panel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
+final class CommandField: NSTextField {
+    var beginTyping: () -> Void = {}
+    override func mouseDown(with event: NSEvent) {
+        beginTyping()
+        super.mouseDown(with: event)
+    }
+}
+
 final class Pilot: NSObject, NSApplicationDelegate {
     let panel = Panel(contentRect: NSRect(x: 0, y: 0, width: 600, height: 186),
                       styleMask: [.borderless, .nonactivatingPanel],
                       backing: .buffered, defer: false)
     let ink = Ink()
     let meter = VoiceMeter(frame: NSRect(x: 478, y: 144, width: 66, height: 24))
-    let field = NSTextField()
+    let field = CommandField()
     let label = NSTextField(labelWithString: "")
     let mic = NSButton()
     let live = NSButton()
@@ -70,6 +78,9 @@ final class Pilot: NSObject, NSApplicationDelegate {
         field.backgroundColor = NSColor(srgbRed: 0.09, green: 0.18, blue: 0.18, alpha: 1)
         field.font = .systemFont(ofSize: 17)
         field.placeholderString = "说出或输入任务，例如在浏览器里查找这周的天气"
+        field.beginTyping = { [weak self] in
+            if self?.speech.active == true { self?.endVoice() }
+        }
         field.target = self
         field.action = #selector(submit)
         field.focusRingType = .none
@@ -108,6 +119,7 @@ final class Pilot: NSObject, NSApplicationDelegate {
             self.silence?.invalidate()
             if self.continuous && !self.waiting { self.continuous = false }
             self.refresh(message)
+            if self.field.isEditable { self.panel.makeFirstResponder(self.field) }
         }
         observer.frame = { data in self.requestGuide(data) }
         observer.ended = { message in
@@ -126,7 +138,7 @@ final class Pilot: NSObject, NSApplicationDelegate {
                   id.signature == 0x50494c54 else { return OSStatus(eventNotHandledErr) }
             if id.id == 1 { pilot.toggle() }
             if id.id == 2 { pilot.interrupt() }
-            if id.id == 3 { pilot.show(); pilot.toggleLive() }
+            if id.id == 3 { pilot.voiceShortcut() }
             return noErr
         }, 1, &event, nil, nil)
         let code = RegisterEventHotKey(UInt32(kVK_ANSI_P), UInt32(controlKey | optionKey),
@@ -156,7 +168,17 @@ final class Pilot: NSObject, NSApplicationDelegate {
 
     func show() {
         panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(field)
+        if text.isEmpty && !waiting && !observer.active && !speech.active {
+            continuous = true
+            listen()
+        } else if field.isEditable {
+            panel.makeFirstResponder(field)
+        }
+    }
+
+    func voiceShortcut() {
+        if panel.isVisible { toggleLive() }
+        else { show() }
     }
 
     @objc func drawOnScreen() {
@@ -165,7 +187,7 @@ final class Pilot: NSObject, NSApplicationDelegate {
     }
 
     func toggle() {
-        if panel.isVisible && hotkey != nil {
+        if panel.isVisible {
             endVoice()
             observer.stop()
             ink.hide()
@@ -214,7 +236,9 @@ final class Pilot: NSObject, NSApplicationDelegate {
         if let state = data["running"] as? Bool, running != state {
             running = state
             if running { observer.stop() }
-            if !speech.active { refresh(running ? "DSH 正在执行" : shortcut) }
+            if continuous && speech.active {
+                refresh(running ? "正在听取调整指令 · 停顿后自动发送" : "正在听 · 停顿后自动发送")
+            } else if !speech.active { refresh(running ? "DSH 正在执行" : shortcut) }
         }
         if let ok = data["ok"] as? Bool {
             waiting = false
@@ -249,7 +273,8 @@ final class Pilot: NSObject, NSApplicationDelegate {
         continuous = false
         silence?.invalidate()
         speech.stop()
-        refresh("已关闭语音")
+        refresh("已关闭语音 · 可直接打字")
+        if field.isEditable { panel.makeFirstResponder(field) }
     }
 
     @objc func toggleLive() {

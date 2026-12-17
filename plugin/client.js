@@ -99,9 +99,10 @@ window.__ModuleLoader__.load({
               }
             }
           }
-          return button(open ? '关闭悬浮窗' : '打开悬浮窗', () => { tell(''); toggle() })
+          return {open, toggle}
         }
-        function Vision({draft}) {
+        function Vision({draft: initialDraft}) {
+          const [draft, setDraft] = React.useState(initialDraft)
           const [url, setUrl] = React.useState('')
           const [provider, setProvider] = React.useState('deepseek-account')
           const [status, setStatus] = React.useState('')
@@ -161,88 +162,64 @@ window.__ModuleLoader__.load({
               'aria-label':'模型来源'},
               h('option', {value:'deepseek-account'}, 'DeepSeek 账号'),
               h('option', {value:'deepseek-official'}, 'DeepSeek API Key')),
+            h('input', {value:draft, disabled:active, placeholder:'输入网页任务', 'aria-label':'网页任务',
+              onChange:e => setDraft(e.target.value), style:{width:'100%'}}),
             h('input', {value:url, disabled:active, placeholder:'https://', 'aria-label':'目标网页',
               onChange:e => setUrl(e.target.value), style:{width:190}}),
             active ? button('停止视觉任务', stop, false, '#b33b42') :
               button('启动纯视觉', start, !valid, '#3462c3'),
             h('small', {style:{width:'100%'}},
-              '在下方输入或听写任务，再点启动。独立 Chrome 最多发送 30 张截图至 DeepSeek Flash，截图会存入 DSH 附件。'),
+              '独立 Chrome 最多发送 30 张截图至 DeepSeek Flash，截图会存入 DSH 附件。'),
             image && h('img', {alt:'最近一次模型观察', src:image, style:{width:218, borderRadius:8}}),
             h('span', {role:'status'}, status))
         }
-        function Pilot({ sessionId, input, inputActions, session }) {
-          const [vision, setVision] = React.useState(false)
-          const [expanded, expand] = React.useState(false)
+        function Pilot({sessionId, useSession, useInput}) {
+          const running = useSession(state => state.running)
+          const draft = useInput(input => input.draft)
           const [message, tell] = React.useState('')
-          const [pending, setPending] = React.useState(false)
-          const lock = React.useRef(false)
-          const running = session.running
-          const panelButton = usePanel(sessionId, running, tell)
-          const enabled = !pending && input.phase === 'plain' && !!input.draft.trim()
+          const [options, setOptions] = React.useState(false)
+          const [vision, setVision] = React.useState(false)
+          const dialog = React.useRef(null)
+          const {open, toggle} = usePanel(sessionId, running, tell)
+          const label = open ? '关闭悬浮窗' : '打开悬浮窗'
           function settings(id) {
+            dialog.current.close()
             const navigation = ctx.get('pluginNavigation')
             if (!navigation) return tell('请从插件管理页打开内置插件设置。')
             if (id === 'voice') navigation.openBundle('@deepseek-ai/dsh-experimental-voice-input-bundle')
             else navigation.openItem('ui-cua')
           }
-          async function perform(action) {
-            if (lock.current) return
-            lock.current = true
-            setPending(true)
-            tell('')
-            try {
-              const conversation = ctx.sessions.scope(sessionId)?.get('conversation')
-              if (!conversation) throw Error('会话已关闭，请重新打开。')
-              if (action === 'stop') {
-                await conversation.cancel()
-                tell('已请求停止当前轮次，排队消息仍会保留。')
-                return
-              }
-              if (!enabled || inputActions.captureInsertion().draftRev !== input.draftRev) {
-                throw Error('输入已变化，请核对后重试。')
-              }
-              if (action === 'steer') {
-                if (input.attachmentIds.length || input.occurrences.length) {
-                  throw Error('补充指令仅支持纯文本，请使用 DSH 原生发送来提交附件或引用。')
-                }
-                const binding = ctx.sessions.binding(sessionId)
-                if (!binding) throw Error('当前会话不可用。')
-                const result = await binding.session.prompt([{ type: 'text', text: prompts.steer + input.draft }], 'steer')
-                if (!result.ok) throw Error(result.error.message)
-                if (inputActions.captureInsertion().draftRev === input.draftRev) inputActions.setDraft('')
-                tell('已提交调整指令。')
-                return
-              }
-              // Keep DSH's attachment handling, admission and draft recovery on normal sends.
-              const previous = Object.values(prompts).find(prefix => input.draft.startsWith(prefix))
-              const span = { start: 0, end: previous?.length || 0, draftRev: input.draftRev }
-              if (!inputActions.insertText(prompts[action], span)) throw Error('无法编辑草稿，请稍后重试。')
-              inputActions.submit()
-            } catch (error) {
-              tell(error.message || '操作失败，请检查会话状态。')
-            } finally {
-              lock.current = false
-              setPending(false)
-            }
+          function showOptions(event) {
+            event.preventDefault()
+            event.stopPropagation()
+            setOptions(true)
+            dialog.current.showModal()
           }
-          return h('div', { 'data-pilot': '', style },
-            button(expanded ? 'Pilot  −' : 'Pilot  ＋', () => expand(!expanded)),
-            expanded && !vision && panelButton,
-            expanded && button(vision ? '返回普通模式' : '纯视觉模式', () => setVision(!vision), running),
-            expanded && vision && h(Vision, {draft:input.draft}),
-            expanded && !vision && h(React.Fragment, null,
-              running ? button('补充指令', () => perform('steer'), !enabled, '#3462c3') :
-                h(React.Fragment, null,
-                  button('执行桌面任务', () => perform('execute'), !enabled, '#3462c3'),
-                  button('仅指导', () => perform('guide'), !enabled)),
-              button('语音设置', () => settings('voice')),
-              button('电脑控制设置', () => settings('computer'))),
-            running && button('停止本轮', () => perform('stop'), pending, '#b33b42'),
-            expanded && !vision && h('div', { style: { width: '100%', opacity: 0.76 } },
-              '打开悬浮窗可连续说话、调整任务或看屏指导。下方输入框支持文字和 DSH 听写。'),
-            message && h('span', { role: 'status' }, message))
+          const error = !open && message && message !== '悬浮窗已关闭'
+          return h(React.Fragment, null,
+            h('button', {
+              type:'button', 'data-pilot':'', 'aria-label':label, 'aria-pressed':open,
+              title:(error ? message : label + ' · 打开即聆听') + ' · 右键查看更多选项',
+              onContextMenu:showOptions,
+              onClick:event => event.shiftKey ? showOptions(event) : toggle(),
+              style:{display:'grid',placeItems:'center',width:28,height:28,padding:0,
+                border:'none',borderRadius:9,cursor:'pointer',background:open ? '#087761' : '#073f3b',
+                boxShadow:error ? '0 0 0 2px #ed7062' : 'none'},
+            }, h('svg',{viewBox:'0 0 24 24',width:20,height:20,'aria-hidden':true},
+              h('path',{fill:'#5ff3bc',d:'M3 12 22 2 15 22 10 16 7 20 8 14Z'}),
+              h('path',{fill:'#fff',d:'M2 12 22 2 8 14 7 20 6 14Z'}))),
+            h('dialog', {ref:dialog, onClose:() => { setOptions(false); setVision(false) },
+              style:{padding:16,borderRadius:16,border:'1px solid #ffffff30',background:'#112b2b',
+                color:'white',width:vision ? 460 : 'fit-content',maxWidth:'90vw'}},
+              options && h('div',{style},
+                error && h('span',{role:'alert'},message),
+                vision ? h(Vision,{draft}) : h(React.Fragment,null,
+                  button('纯视觉模式', () => setVision(true), running),
+                  button('语音设置', () => settings('voice')),
+                  button('电脑控制设置', () => settings('computer'))),
+                button('关闭', () => dialog.current.close()))))
         }
-        const name = 'conversation.input.dock'
+        const name = 'conversation.input.left'
         ctx.effect(() => ctx.slots.inject(name, () => ctx.slots.register({
           name, locale, id: 'dsh-pilot', order: 80,
         }, props => h(Pilot, { ...props, key: props.sessionId }))))

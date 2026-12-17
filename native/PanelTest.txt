@@ -36,7 +36,20 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
             view.cacheDisplay(in: view.bounds, to: bitmap)
             try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
         }
-        pilot.live.performClick(nil)
+        precondition(pilot.speech.active && pilot.continuous)
+        pilot.toggle()
+        precondition(!pilot.speech.active && !pilot.panel.isVisible)
+        pilot.voiceShortcut()
+        precondition(pilot.speech.active && pilot.continuous)
+        pilot.field.beginTyping()
+        precondition(!pilot.speech.active && pilot.field.isEditable)
+        pilot.field.stringValue = "草稿"
+        pilot.toggle()
+        pilot.toggle()
+        precondition(!pilot.speech.active && pilot.field.stringValue == "草稿")
+        pilot.field.stringValue = ""
+        pilot.toggle()
+        pilot.toggle()
         precondition(pilot.speech.active && pilot.continuous)
         pilot.speech.update("打开")
         pilot.speech.update("打开计算器")

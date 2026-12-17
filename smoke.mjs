@@ -46,7 +46,7 @@ async function waitForRequest(text) {
 async function run() {
   const cwd = join(dir, 'sample-repo');
   mkdirSync(cwd);
-  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-pilot-0.4.1.tgz')
+  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-pilot-0.4.2.tgz')
   if (process.env.PILOT_TEST) {
     // Compile test actions into a disposable copy only. The shipped helper has no test channel.
     bundle = join(dir, 'plugin')
@@ -112,13 +112,14 @@ async function run() {
   }
   await q('[data-row-key="workspace:' + (workspace.workspaceId || workspace.id) + '"]').click();
   await button('选择工作区').filter({hasText: 'sample-repo'}).waitFor();
-  await q('[data-pilot] button').first().click()
-  await button('纯视觉模式').click()
-  await button('启动纯视觉').waitFor()
-  assert(await button('启动纯视觉').isDisabled())
-  await page.getByLabel('目标网页').fill('https://www.selenium.dev/selenium/web/web-form.html')
+  const launcher = q('[data-pilot]')
+  await launcher.waitFor()
+  assert.equal(await button('执行桌面任务').count(), 0)
   if (process.env.VISION_TEST) {
     await q('[contenteditable=true]').last().fill('查找网页标题')
+    await launcher.click({button:'right'})
+    await button('纯视觉模式').click()
+    await page.getByLabel('目标网页').fill('https://www.selenium.dev/selenium/web/web-form.html')
     await page.getByLabel('模型来源').selectOption('deepseek-official')
     await button('启动纯视觉').click()
     await waitForRequest('查找网页标题').catch(async error => { console.log(await q('[data-pilot]').innerText(), requests.length); throw error })
@@ -130,43 +131,19 @@ async function run() {
     console.log('Screenshot-only request and cancel passed')
     return
   }
-  await button('返回普通模式').click()
-  if (!process.env.VOICE) {
-    await button('打开悬浮窗').click()
-    await page.getByText(/悬浮窗已连接/).waitFor().catch(async error => {
-      console.error(await q('[data-pilot]').innerText())
-      throw error
-    })
-    if (process.env.PILOT_TEST) {
-      await waitForRequest('任务：打开计算器')
-      await waitForRequest('问题：如何切换模式')
-      await page.getByText(/新指令继续：改为科学模式/).first().waitFor()
-      await page.getByText('悬浮窗已关闭', {exact:true}).waitFor()
-      await button('停止本轮').waitFor({state:'hidden'})
-      assert.deepEqual(errors, [])
-      console.log('Voice commands, cancellation, guidance marker and window differences passed')
-      return
-    }
-    await button('关闭悬浮窗').click()
+  if (process.env.PILOT_TEST) {
+    await launcher.click()
+    await button('关闭悬浮窗').waitFor()
+    await waitForRequest('任务：打开计算器')
+    await waitForRequest('问题：如何切换模式')
+    await page.getByText(/新指令继续：改为科学模式/).first().waitFor()
     await button('打开悬浮窗').waitFor()
+    assert(!await launcher.getAttribute('title').then(value => value.includes('意外退出')))
+    assert.deepEqual(errors, [])
+    console.log('Auto-listen, hide, resume, draft, typing, steer and stop passed')
+    return
   }
-  await q('[contenteditable=true]').last().fill('打开计算器')
-  await button('执行桌面任务').click()
-  await page.getByText(/请用 DSH 内置 Computer Use/).first().waitFor()
-  await button('停止本轮').waitFor()
-  await q('[contenteditable=true]').last().fill('改为科学模式')
-  await button('补充指令').click()
-  await page.getByText('已提交调整指令。').waitFor()
-  await waitForRequest('任务：打开计算器')
-  await button('停止本轮').click()
-  await button('停止本轮').waitFor({state:'hidden'})
-  await q('[contenteditable=true]').last().fill('如何切换模式')
-  await button('仅指导').click()
-  await button('停止本轮').waitFor()
-  await waitForRequest('问题：如何切换模式')
-  assert(requests.some(body => body.includes('问题：如何切换模式')))
-  await button('停止本轮').click()
-  await button('停止本轮').waitFor({state:'hidden'})
+  await launcher.click({button:'right'})
   await button(process.env.VOICE ? '语音设置' : '电脑控制设置').click()
   await page.getByText(process.env.VOICE ? '@deepseek-ai/dsh-experimental-voice-input-bundle' : '自动电脑操作', {exact:true}).first().waitFor()
   assert.deepEqual(errors, [])
