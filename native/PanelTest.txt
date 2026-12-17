@@ -35,12 +35,6 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         precondition(canvas.strokes.count == 3)
         canvas.clear()
         precondition(canvas.strokes.isEmpty)
-        if let file = CommandLine.arguments.last, file.hasSuffix(".png"),
-           let view = skydive.panel.contentView,
-           let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
-        }
         precondition(skydive.speech.active && skydive.continuous)
         skydive.collapse()
         precondition(skydive.dock.isVisible && !skydive.speech.active && !skydive.panel.isVisible)
@@ -71,7 +65,8 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         guard skydive.questionId == nil && skydive.field.stringValue.isEmpty else { return }
         skydive.live.performClick(nil)
     case 3:
-        guard skydive.running else { return }
+        guard skydive.running && skydive.replyText.string.contains("已切换页面") else { return }
+        precondition(!skydive.replyScroll.isHidden && skydive.panel.frame.height > 186)
         precondition(skydive.speech.active && skydive.continuous)
         skydive.speech.update("改为科学模式")
         skydive.speech.finalized()
@@ -110,6 +105,17 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         skydive.guidance.answer(["hint": "测试", "x":500.0, "y":500.0])
         precondition(skydive.guidance.marked)
         skydive.guidance.hide()
+        skydive.field.stringValue = "介绍一下科学模式"
+        skydive.submit()
+    case 11:
+        guard !skydive.running && skydive.replyText.string.contains("三角函数") else { return }
+        precondition(!skydive.replyScroll.isHidden)
+        if let file = CommandLine.arguments.last, file.hasSuffix(".png"),
+           let view = skydive.panel.contentView,
+           let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
+        }
         skydive.quit()
     default: return
     }

@@ -26,6 +26,9 @@ final class Skydive: NSObject, NSApplicationDelegate {
     let label = NSTextField(labelWithString: "")
     var questionId: String?
     let questionLabel = NSTextField(wrappingLabelWithString: "")
+    let replyScroll = NSScrollView()
+    let replyText = NSTextView(frame: NSRect(x: 0, y: 0, width: 556, height: 100))
+    let replyTitle = NSTextField(labelWithString: "")
     let mic = NSButton()
     let live = NSButton()
     let guide = NSButton()
@@ -66,6 +69,26 @@ final class Skydive: NSObject, NSApplicationDelegate {
         questionLabel.textColor = SkydiveStyle.mint
         questionLabel.isHidden = true
         root.addSubview(questionLabel)
+        replyScroll.drawsBackground = false
+        replyScroll.hasVerticalScroller = true
+        replyScroll.autohidesScrollers = true
+        replyScroll.frame = NSRect(x: 16, y: 183, width: 568, height: 100)
+        replyText.drawsBackground = false
+        replyText.isEditable = false
+        replyText.isSelectable = true
+        replyText.isVerticallyResizable = true
+        replyText.autoresizingMask = [.width]
+        replyText.textContainer?.widthTracksTextView = true
+        replyText.font = .systemFont(ofSize: 14)
+        replyText.textColor = .white
+        replyScroll.documentView = replyText
+        replyTitle.frame = NSRect(x: 19, y: 288, width: 550, height: 20)
+        replyTitle.font = .systemFont(ofSize: 12, weight: .semibold)
+        replyTitle.textColor = SkydiveStyle.mint
+        replyTitle.isHidden = true
+        replyScroll.isHidden = true
+        root.addSubview(replyTitle)
+        root.addSubview(replyScroll)
         let logo = NSImageView(frame: NSRect(x: 16, y: 139, width: 34, height: 34))
         logo.image = NSImage(named: "dsh-skydive")
         logo.wantsLayer = true
@@ -222,7 +245,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         if dock.isVisible {
             let screen = dock.screen?.visibleFrame ?? dock.frame
             let x = max(screen.minX, min(screen.maxX - 600, dock.frame.midX - 300))
-            panel.setFrameOrigin(NSPoint(x: x, y: min(screen.maxY - 186, dock.frame.minY)))
+            panel.setFrameOrigin(NSPoint(x: x, y: min(screen.maxY - panel.frame.height, dock.frame.minY)))
             dock.orderOut(nil)
         }
         emit(["action": "expanded"])
@@ -281,17 +304,43 @@ final class Skydive: NSObject, NSApplicationDelegate {
         stop.isEnabled = running || continuous || observer.active || waiting || speech.active
     }
 
+    func layoutReply() {
+        let visible = questionId == nil && !replyText.string.isEmpty
+        replyScroll.isHidden = !visible
+        replyTitle.isHidden = !visible
+        var height: CGFloat = questionId != nil ? 256 : 186
+        if visible {
+            let measured = replyText.attributedString().boundingRect(
+                with: NSSize(width: 540, height: 130), options: [.usesLineFragmentOrigin, .usesFontLeading])
+            let lines = min(116, max(28, ceil(measured.height) + 8))
+            replyScroll.frame.size.height = lines
+            replyTitle.frame.origin.y = 188 + lines
+            height = 220 + lines
+        }
+        var frame = panel.frame
+        guard frame.height != height else { return }
+        frame.size.height = height
+        if let screen = panel.screen { frame.origin.y = min(frame.minY, screen.visibleFrame.maxY - height) }
+        panel.setFrame(frame, display: true)
+    }
+
     func receive(_ data: [String: Any]) {
+        if let reply = data["reply"] as? String {
+            replyTitle.stringValue = data["running"] as? Bool == true ? "Skydive  ·  正在回答" : "Skydive  ·  独立会话"
+            if replyText.string != reply {
+                let follow = replyText.string.isEmpty || replyScroll.contentView.bounds.maxY >= replyText.bounds.height - 10
+                replyText.string = reply
+                layoutReply()
+                if follow { replyText.scrollToEndOfDocument(nil) }
+            }
+        }
         if let id = data["questionId"] as? String, let question = data["question"] as? String, panel.isVisible {
             endVoice()
             questionId = id
             questionLabel.stringValue = question
             questionLabel.frame = NSRect(x: 20, y: 184, width: 560, height: 64)
             questionLabel.isHidden = false
-            var frame = panel.frame
-            frame.size.height = 256
-            if let screen = panel.screen { frame.origin.y = min(frame.minY, screen.visibleFrame.maxY - 256) }
-            panel.setFrame(frame, display: true)
+            layoutReply()
             field.placeholderString = "输入回答，或点听写后核对…"
             refresh("")
             return
@@ -301,7 +350,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
             questionId = nil
             questionLabel.isHidden = true
             questionLabel.stringValue = ""
-            panel.setContentSize(NSSize(width: 600, height: 186))
+            layoutReply()
             field.placeholderString = "说出任务，或点这里打字…"
             if data["answered"] as? Bool == true {
                 field.stringValue = ""
@@ -326,13 +375,13 @@ final class Skydive: NSObject, NSApplicationDelegate {
             if running { observer.stop() }
             if continuous && speech.active {
                 refresh(running ? "正在听取调整指令 · 停顿后自动发送" : "正在听 · 停顿后自动发送")
-            } else if !speech.active { refresh(running ? "DSH 正在执行" : shortcut) }
+            } else if !speech.active { refresh(running ? "DSH 正在执行" : "可继续提问或开始新任务") }
         }
         if let ok = data["ok"] as? Bool {
             waiting = false
             if ok && data["clear"] as? Bool == true { field.stringValue = "" }
             if !ok { continuous = false }
-            if continuous && panel.isVisible { listen() }
+            if continuous && panel.isVisible && questionId == nil { listen() }
             else { refresh(data["message"] as? String ?? shortcut) }
         }
     }

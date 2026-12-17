@@ -3,12 +3,6 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const quiet = '结合授权窗口的可见文字和最新纠正判断语音误识别。可逆导航先尝试，确有歧义只问一个短问题。提交、发布、发送、付款、删除或改权限前需明确确认，孤立的“提交”不算授权。'
-    const prompts = {
-      execute: quiet + '请用 DSH 内置 Computer Use（cua）操作用户授权的应用。先观察目标窗口，分步执行并核对结果。工具不可用时说明原因并暂停。任务：',
-      guide: '请用 DSH Computer Use 只读观察用户授权的目标窗口，指出具体控件和下一步操作。禁止点击、输入或修改。无法观察时说明原因。问题：',
-      steer: quiet + '请调整当前桌面任务，优先按以下新指令继续：',
-    }
     const style = {
       display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6,
       fontSize: 12, padding: '5px 8px', lineHeight: 1.5,
@@ -25,100 +19,78 @@ window.__ModuleLoader__.load({
       }, label)
     }
     return {
-      inject: ['slots', 'locale', 'sessions', 'connection'],
+      inject: ['slots', 'locale', 'connection'],
       apply(ctx) {
         const locale = 'dshSkydive'
         ctx.effect(() => ctx.locale.register(locale, { zh: { title: 'dsh-skydive' }, en: { title: 'dsh-skydive' } }))
-        function usePanel(sessionId, running, tell) {
-          const [open, setOpen] = React.useState(false)
-          const current = React.useRef(null)
-          const busy = React.useRef(running)
-          const rpc = ctx.connection.rpc
-          async function call(panel, method, state) {
-            const signal = method === 'close' ? new AbortController().signal : panel.abort.signal
-            const result = await rpc.call('/dsh-skydive', method, { token: panel.token, state }, signal)
-            if (!result.ok) throw Error(result.error.message)
-            return result.value
+        // One controller per plugin, independent of composer and route lifetimes.
+        let current, attempted = false
+        const listeners = new Set()
+        let snapshot = {open:false, running:false, error:''}
+        function update(patch) {
+          snapshot = {...snapshot, ...patch}
+          for (const notify of listeners) notify()
+        }
+        function subscribe(notify) {
+          listeners.add(notify)
+          return () => listeners.delete(notify)
+        }
+        async function call(panel, method, state) {
+          const signal = method === 'close' ? new AbortController().signal : panel.abort.signal
+          const result = await ctx.connection.rpc.call('/dsh-skydive', method, {token:panel.token, state}, signal)
+          if (!result.ok) throw Error(result.error.message)
+          return result.value
+        }
+        function disconnect() {
+          if (!current) return
+          const old = current
+          current = undefined
+          old.abort.abort()
+          call(old, 'close').catch(() => {})
+          update({open:false})
+        }
+        ctx.effect(() => disconnect)
+        async function toggle(compact = false) {
+          attempted = true
+          if (current) {
+            if (compact) return
+            if (snapshot.open) return disconnect()
+            current.expand = true
+            update({open:true})
+            if (current.ready) await call(current,'expand').catch(e => update({error:e.message,open:false}))
+            return
           }
-          function disconnect(panel) {
-            if (!panel || current.current !== panel) return
-            current.current = null
-            panel.abort.abort()
-            call(panel, 'close').catch(() => {})
+          const panel = {token:crypto.randomUUID(), abort:new AbortController(), expand:!compact}
+          current = panel
+          update({open:!compact,error:''})
+          try {
+            let event = await call(panel,'open')
+            while (current === panel) {
+              if (event.action === 'ready') {
+                panel.ready = true
+                if (panel.expand) await call(panel,'expand')
+              }
+              if (event.action === 'expanded' || event.action === 'compact') update({open:event.action === 'expanded'})
+              if (typeof event.running === 'boolean') update({running:event.running})
+              event = await call(panel,'next')
+            }
+          } catch (error) {
+            if (current === panel) {
+              disconnect()
+              if (error.message !== '悬浮窗已关闭') update({error:error.message})
+            }
           }
+        }
+        function usePanel() {
           React.useEffect(() => {
-            const timer = setTimeout(() => {
-              if (!current.current && document.visibilityState === 'visible') toggle(true)
-            }, 500)
-            return () => { clearTimeout(timer); disconnect(current.current) }
+            function launch() {
+              if (!attempted && document.visibilityState === 'visible') toggle(true)
+            }
+            const timer = setTimeout(launch, 500)
+            document.addEventListener('visibilitychange', launch)
+            return () => { clearTimeout(timer); document.removeEventListener('visibilitychange',launch) }
           }, [])
-          React.useEffect(() => {
-            busy.current = running
-            const panel = current.current
-            if (panel?.ready) call(panel, 'update', {running}).catch(() => {})
-          }, [running])
-          async function handle(panel, event) {
-            const {action, text} = event
-            if (action === 'expanded' || action === 'compact') {
-              panel.compact = action === 'compact'
-              setOpen(!panel.compact)
-              return {running: busy.current}
-            }
-            if (action === 'ready' || action === 'idle' || action === 'listening') {
-              panel.ready = true
-              return { running: busy.current, expand: action === 'ready' && !panel.compact }
-            }
-            if (action === 'stop') {
-              await ctx.sessions.scope(sessionId).get('conversation').cancel()
-              return { ok: true, message: '已请求停止本轮，队列保留' }
-            }
-            if (!['execute', 'observe', 'steer'].includes(action) || !text?.trim()) throw Error('指令无效')
-            if ((action === 'steer') !== busy.current) throw Error('会话状态变化，请重新确认')
-            const target = ctx.sessions.binding(sessionId)?.session
-            if (!target) throw Error('会话已关闭')
-            const prefix = action === 'observe' ? prompts.guide : prompts[action]
-            await call(panel, 'arm', {sessionId, text: prefix + text})
-            const result = await target.prompt([{ type: 'text', text: prefix + text }],
-              action === 'steer' ? 'steer' : 'queue', panel.abort.signal)
-            if (!result.ok) throw Error(result.error.message)
-            return { ok: true, clear: true, message: '已提交至 DSH' }
-          }
-          async function toggle(compact = false) {
-            const existing = current.current
-            if (existing?.compact) {
-              existing.compact = false
-              setOpen(true)
-              if (existing.ready) call(existing, 'update', {expand:true}).catch(error => tell(error.message))
-              return
-            }
-            if (current.current) {
-              disconnect(current.current)
-              setOpen(false)
-              return
-            }
-            const panel = { compact, token: crypto.randomUUID(), abort: new AbortController() }
-            current.current = panel
-            setOpen(!compact)
-            tell('')
-            try {
-              let event = await call(panel, 'open')
-              while (current.current === panel) {
-                if (event.action === 'ready') tell('')
-                const state = await handle(panel, event).catch(error => ({ok: false, message: error.message}))
-                if (current.current !== panel) break
-                await call(panel, 'update', state)
-                event = await call(panel, 'next')
-              }
-            } catch (error) {
-              if (current.current === panel) tell(error.message || '悬浮窗已断开')
-            } finally {
-              if (current.current === panel) {
-                disconnect(panel)
-                setOpen(false)
-              }
-            }
-          }
-          return {open, toggle}
+          return React.useSyncExternalStore(subscribe, () => snapshot)
         }
         function Vision({draft: initialDraft}) {
           const [draft, setDraft] = React.useState(initialDraft)
@@ -192,19 +164,17 @@ window.__ModuleLoader__.load({
             image && h('img', {alt:'最近一次模型观察', src:image, style:{width:218, borderRadius:8}}),
             h('span', {role:'status'}, status))
         }
-        function Skydive({sessionId, useSession, useInput}) {
-          const running = useSession(state => state.running)
+        function Skydive({useInput}) {
           const draft = useInput(input => input.draft)
-          const [message, tell] = React.useState('')
+          const {open,running,error:message} = usePanel()
           const [options, setOptions] = React.useState(false)
           const [vision, setVision] = React.useState(false)
           const dialog = React.useRef(null)
-          const {open, toggle} = usePanel(sessionId, running, tell)
           const label = open ? '关闭悬浮窗' : '打开悬浮窗'
           function settings(id) {
             dialog.current.close()
             const navigation = ctx.get('pluginNavigation')
-            if (!navigation) return tell('请从插件管理页打开内置插件设置。')
+            if (!navigation) return update({error:'请从插件管理页打开内置插件设置。'})
             if (id === 'voice') navigation.openBundle('@deepseek-ai/dsh-experimental-voice-input-bundle')
             else navigation.openItem('ui-cua')
           }

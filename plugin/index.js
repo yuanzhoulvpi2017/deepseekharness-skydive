@@ -1,3 +1,4 @@
+import { installAgent } from './agent.js'
 import { installQuestions } from './questions.js'
 import {guide, installVision} from './vision.js'
 import { spawn } from 'node:child_process'
@@ -6,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { createServer } from 'node:net'
 import { chmodSync, mkdtempSync, rmdir } from 'node:fs'
 
-export const inject = ['connection', 'webServer', 'llm', 'attachments']
+export const inject = ['sessionController', 'connection', 'webServer', 'llm', 'attachments']
 const appPath = fileURLToPath(new URL('./dsh-skydive.app', import.meta.url))
 const executable = fileURLToPath(new URL('./dsh-skydive.app/Contents/MacOS/dsh-skydive', import.meta.url))
 const success = value => ({ ok: true, value })
@@ -15,12 +16,14 @@ const failure = message => ({ ok: false, error: { code: 'skydive/unavailable', m
 export function apply(ctx) {
   installVision(ctx)
   let active
+  const agent = installAgent(ctx, () => active)
   installQuestions(ctx, () => active)
   function close(panel, message) {
     if (active !== panel) return
     active = undefined
     panel.pending?.finish()
     panel.guide?.abort()
+    panel.admission?.abort()
     clearTimeout(panel.lease)
     panel.resolve?.(failure(message))
     panel.socket?.end()
@@ -35,6 +38,10 @@ export function apply(ctx) {
     const path = directory + '/socket'
     const server = createServer()
     const panel = { token, server, directory, queue: [] }
+    panel.notify = event => {
+      if (panel.resolve) panel.resolve(success(event))
+      else panel.queue.push(event)
+    }
     active = panel
     server.on('error', error => close(panel, error.message))
     server.listen(path, () => {
@@ -55,6 +62,17 @@ export function apply(ctx) {
       try {
         const event = JSON.parse(line)
         if (active !== panel) return
+        if (event.action === 'ready') {
+          agent.publish()
+          event.running = agent.running
+        }
+        if (['stop','execute','observe','steer'].includes(event.action)) {
+          agent.dispatch(panel,event).catch(error => ({ok:false,message:error.message || '提交失败'}))
+            .then(reply => {
+              if (active === panel && panel.socket.writable) panel.socket.write(JSON.stringify(reply) + '\n')
+            })
+          return
+        }
         if (event.action === 'expanded') panel.expanded = true
         if (event.action === 'compact') {
           panel.expanded = false
@@ -79,8 +97,7 @@ export function apply(ctx) {
           })
           return
         }
-        if (panel.resolve) panel.resolve(success(event))
-        else panel.queue.push(event)
+        panel.notify(event)
       } catch { close(panel, '悬浮窗返回格式错误') }
     }
     return panel
@@ -101,15 +118,11 @@ export function apply(ctx) {
       close(panel, '悬浮窗已关闭')
       return success({})
     }
+    // Only the plugin-level owner connection renews this, never a chat component.
     clearTimeout(panel.lease)
-    panel.lease = setTimeout(() => close(panel, '会话连接超时'), 30000)
-    if (method === 'arm') {
-      panel.sessionId = body.state.sessionId
-      panel.armed = body.state.text
-      return success({})
-    }
-    if (method === 'update') {
-      panel.socket?.write(JSON.stringify(body.state) + '\n')
+    panel.lease = setTimeout(() => close(panel,'所有者连接超时'), 120000)
+    if (method === 'expand') {
+      panel.socket?.write(JSON.stringify({expand:true}) + '\n')
       return success({})
     }
     if (method !== 'open' && method !== 'next') return failure('未知请求')

@@ -1,0 +1,85 @@
+import { randomUUID } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+
+const quiet = '结合授权窗口的可见文字和最新纠正判断语音误识别。可逆导航先尝试，确有歧义只问一个短问题。提交、发布、发送、付款、删除或改权限前需明确确认，孤立的“提交”不算授权。'
+const prompts = {
+  execute: quiet + '普通问题直接回答。需要操作桌面时，请用 DSH 内置 Computer Use（cua）操作用户授权的应用。先观察目标窗口，分步执行并核对结果。工具不可用时说明原因并暂停。任务：',
+  guide: '请用 DSH Computer Use 只读观察用户授权的目标窗口，指出具体控件和下一步操作。禁止点击、输入或修改。无法观察时说明原因。问题：',
+  steer: quiet + '请调整当前桌面任务，优先按以下新指令继续：',
+}
+
+// One dedicated session per host lifetime. Never fall back to the foreground chat.
+export function installAgent(ctx, current) {
+  let sessionId, creating, running = false, answer = '', error = '', timer, stepText = false
+  const controller = ctx.sessionController
+  function publish() {
+    clearTimeout(timer)
+    timer = undefined
+    const panel = current()
+    if (!panel?.socket?.writable) return
+    panel.sessionId = sessionId
+    panel.socket.write(JSON.stringify({running, reply:error || answer}) + '\n')
+  }
+  ctx.effect(() => () => clearTimeout(timer))
+  ctx.on('agent/status', ({agent, status}) => {
+    if (!sessionId || agent.id !== sessionId) return
+    running = status === 'running'
+    if (running) { answer = ''; error = '' }
+    publish()
+    current()?.notify({action:'status', running})
+  })
+  ctx.on('agent/error', event => {
+    if (!sessionId || event.agent.id !== sessionId) return
+    error = '执行出错 · ' + (event.error?.message || '请查看 DSH 会话').slice(0,300)
+    publish()
+  })
+  ctx.on('agent/assistant-stream', ({agent, frame}) => {
+    if (!sessionId || agent.id !== sessionId) return
+    if (frame.type === 'start') stepText = false
+    if (frame.type === 'end') return publish()
+    const chunk = frame.chunk
+    if (chunk?.type !== 'text-delta' || !chunk.text) return
+    answer = (answer + (!stepText && answer ? '\n' : '') + chunk.text).slice(-12000)
+    stepText = true
+    timer ??= setTimeout(publish, 70)
+  })
+  async function create() {
+    const cwd = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'skydive-workspace')
+    mkdirSync(cwd, {recursive:true, mode:0o700})
+    const created = await controller.create({cwd})
+    sessionId = created.sessionId
+    await controller.rename({sessionId, title:'Skydive · 桌面助手'}).catch(() => {})
+    return sessionId
+  }
+  async function dispatch(panel, {action, text}) {
+    if (action === 'stop') {
+      panel.admission?.abort()
+      if (sessionId && running) await controller.cancel({sessionId})
+      return {ok:true, message:'已请求停止本轮'}
+    }
+    if (!['execute','steer','observe'].includes(action) || typeof text !== 'string' || !text.trim() || text.length > 8000)
+      throw Error('指令无效')
+    if (panel.admission) throw Error('上一条指令正在提交')
+    const admission = new AbortController()
+    panel.admission = admission
+    try {
+      if (!sessionId) await (creating ??= create().finally(() => { creating = undefined }))
+      admission.signal.throwIfAborted()
+      if (panel !== current()) throw Error('浮窗已断开')
+      if ((action === 'steer') !== running) throw Error('任务状态已变化，请重新确认')
+      panel.sessionId = sessionId
+      panel.armed = prompts[action === 'observe' ? 'guide' : action] + text
+      await controller.prompt({sessionId, requestId:randomUUID(), mode: action === 'steer' ? 'steer' : 'queue',
+        content:[{type:'text', text:panel.armed}]}, admission.signal)
+      return {ok:true, clear:true, running, message:'已提交至独立会话'}
+    } catch (e) {
+      panel.armed = undefined
+      throw e
+    } finally {
+      panel.admission = undefined
+    }
+  }
+  return {dispatch,publish, get running() { return running }}
+}

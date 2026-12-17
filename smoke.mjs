@@ -15,6 +15,22 @@ const home = join(dir, 'profile');
 const env = {...process.env, DSH_HOME: home};
 for (const k of ['DSH_PROFILE', 'DSH_PROFILE_DIR', 'DEEPSEEK_API_KEY', 'DEEPSEEK_BASE_URL']) delete env[k];
 const requests = []
+let switched = false, hostLog = ''
+function sendText(res, content, complete = false) {
+  function frame(type, data) {
+    res.write('event: '+type+'\ndata: '+JSON.stringify({type, ...data})+'\n\n')
+  }
+  frame('message_start', {message:{id:'msg_test',type:'message',role:'assistant',content:[],model:'deepseek-v4-pro',
+    stop_reason:null,stop_sequence:null,usage:{input_tokens:1,output_tokens:0}}})
+  frame('content_block_start', {index:0,content_block:{type:'text',text:''}})
+  frame('content_block_delta', {index:0,delta:{type:'text_delta',text:content}})
+  if (complete) {
+    frame('content_block_stop', {index:0})
+    frame('message_delta',{delta:{stop_reason:'end_turn',stop_sequence:null},usage:{output_tokens:10}})
+    frame('message_stop',{})
+    res.end()
+  }
+}
 const mock = createServer(async (req, res) => {
   let body = ''
   for await (const part of req) body += part
@@ -26,7 +42,20 @@ const mock = createServer(async (req, res) => {
   }
   requests.push(body)
   if (req.method === 'GET') res.end(JSON.stringify({data:[{id:'deepseek-v4-pro'}]}))
-  else res.writeHead(200, {'Content-Type':'text/event-stream'}).flushHeaders()
+  else {
+    res.writeHead(200, {'Content-Type':'text/event-stream'}).flushHeaders()
+    if (process.env.SKYDIVE_TEST && body.includes('任务：介绍一下科学模式')) {
+      return sendText(res,'科学模式可以计算三角函数、对数和幂。打开计算器的「显示」菜单，选择「科学型」即可切换。',true)
+    }
+    if (process.env.SKYDIVE_TEST && body.includes('任务：打开计算器') && !body.includes('问题：如何切换模式')) {
+      const timer = setInterval(() => {
+        if (!switched) return
+        clearInterval(timer)
+        sendText(res,'已切换页面')
+      }, 50)
+      res.on('close', () => clearInterval(timer))
+    }
+  }
 })
 mock.listen(0, '127.0.0.1')
 await once(mock, 'listening')
@@ -46,7 +75,7 @@ async function waitForRequest(text) {
 async function run() {
   const cwd = join(dir, 'sample-repo');
   mkdirSync(cwd);
-  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.5.1.tgz')
+  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.6.0.tgz')
   if (process.env.SKYDIVE_TEST) {
     // Compile test actions into a disposable copy only. The shipped helper has no test channel.
     bundle = join(dir, 'plugin')
@@ -65,6 +94,10 @@ async function run() {
         const response = await ctx.userQuestions.ask({agent, questions:[{id:'mode',question:'需要哪种模式？',options:[{label:'标准模式'},{label:'科学模式'}]}]})
         if (response.answers[0]?.id !== 'mode' || response.answers[0]?.custom !== '标准模式') throw Error('Bad answer')
       }`))
+    // Record only admitted requests in the disposable host.
+    const backend = join(bundle, 'agent.js')
+    writeFileSync(backend, readFileSync(backend, 'utf8')
+      .replace("return {ok:true, clear:true", "console.log('SKYTEST',sessionId,action); return {ok:true, clear:true"))
     const actions = readFileSync('native/PanelTest.txt', 'utf8')
     writeFileSync(main, readFileSync('native/main.swift', 'utf8').replace('app.run()', actions + '\napp.run()'))
     const app = join(bundle, 'dsh-skydive.app')
@@ -79,6 +112,7 @@ async function run() {
     let text = '';
     const timeout = setTimeout(() => reject(Error('Harness did not start')), 30000);
     function read(bytes) {
+      hostLog += bytes
       text += bytes;
       const entry = text.match(/http:\/\/127\.0\.0\.1:\d+\/\?\S+/);
       if (entry) { clearTimeout(timeout); resolve(entry[0]); }
@@ -144,12 +178,21 @@ async function run() {
   if (process.env.SKYDIVE_TEST) {
     await button('关闭悬浮窗').waitFor()
     await waitForRequest('任务：打开计算器')
+    assert.equal(await page.getByText(/任务：打开计算器/).count(), 0)
+    await page.getByText('插件', {exact:true}).first().click()
+    await launcher.waitFor({state:'detached'})
+    switched = true
     await waitForRequest('问题：如何切换模式')
-    await page.getByText(/新指令继续：改为科学模式/).first().waitFor()
+    await page.getByText('新会话', {exact:true}).first().click()
+    await launcher.waitFor()
+    await waitForRequest('任务：介绍一下科学模式')
     await button('打开悬浮窗').waitFor()
     assert(!await launcher.getAttribute('title').then(value => value.includes('意外退出')))
     assert.deepEqual(errors, [])
-    console.log('Inline DSH question and reply, auto-listen, hide, resume, draft, typing, steer and stop passed')
+    const admissions = [...hostLog.matchAll(/SKYTEST (session-[\w-]+) (\w+)/g)]
+    assert.deepEqual(admissions.map(m=>m[2]), ['execute','steer','observe','execute'])
+    assert.equal(new Set(admissions.map(m=>m[1])).size,1)
+    console.log('Independent stream after unmount, single agent, inline DSH question and reply, auto-listen, hide, resume, draft, typing, steer and stop passed')
     return
   }
   await launcher.click({button:'right'})
