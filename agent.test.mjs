@@ -5,6 +5,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { installAgent } from './plugin/agent.js'
 
+const route = {provider:'deepseek-account',model:'deepseek-flash'}
+function agentWithThinking(id, selections) {
+  return {id,model:{
+    current: () => selections.at(-1) ?? {...route,reasoningEffort:'low'},
+    select: selection => selections.push(selection)
+  }}
+}
+
 test('sessions are lazy, isolated, and reused after panel replacement', async t => {
   const old = process.env.DSH_HOME
   const home = mkdtempSync(join(tmpdir(),'skydive-agent-'))
@@ -18,11 +26,14 @@ test('sessions are lazy, isolated, and reused after panel replacement', async t 
   let creates = 0
   const makePanel = () => ({notify(){}, socket:{writable:true,write:line => writes.push(JSON.parse(line))}})
   let panel = makePanel()
-  const agent = {id:'dedicated'}
+  const selections = []
+  const agent = agentWithThinking('dedicated', selections)
   const ctx = {
     on(name, fn) { events[name] = fn },
     effect(fn) { t.after(fn()) },
+    llm:{async resolveCallConfig(selection) { assert.equal(selection.reasoningEffort,'off') }},
     sessionController:{
+      async resolveAgent(id) { assert.equal(id,agent.id); return {agent} },
       async create({cwd}) {
         creates++
         assert.equal(cwd,join(home,'skydive-workspace'))
@@ -51,6 +62,7 @@ test('sessions are lazy, isolated, and reused after panel replacement', async t 
   await bridge.dispatch(panel,{action:'stop'})
   assert.deepEqual(cancelled,[agent.id])
   assert.equal(creates,1)
+  assert.deepEqual(selections,[{...route,reasoningEffort:"off"}])
   assert.deepEqual(requests.map(r=>[r.sessionId,r.mode]),[[agent.id,'queue'],[agent.id,'steer']])
   assert.notEqual(requests[0].requestId,requests[1].requestId)
   events['agent/status']({agent,status:'idle'})
@@ -72,7 +84,9 @@ test('fresh session clears replies, ignores old events and preserves mode on cor
   const bridge = installAgent({
     on(name,fn) { events[name] = fn },
     effect(fn) { t.after(fn()) },
+    llm:{async resolveCallConfig() {}},
     sessionController:{
+      async resolveAgent(id) { return {agent:agentWithThinking(id,[])} },
       async create() { return {sessionId:String(++creates)} },
       async rename() {},
       async prompt(request) { requests.push(request.content[0].text) }

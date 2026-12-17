@@ -1,4 +1,4 @@
-# dsh-skydive 0.8.1
+# dsh-skydive 0.8.2
 
 用文字或中文语音指挥 DeepSeek Harness 操作 Mac，在执行中随时补充指令。打开看屏指导可以边操作边看提示，桌面画笔支持自由画线、直线、箭头和圈选。
 
@@ -6,7 +6,7 @@
 
 ![dsh-skydive 原生悬浮窗](panel-preview.png)
 
-[获取 macOS 安装包](dist/yuanzhoulvpi2017-dsh-skydive-0.8.1.tgz)
+[获取 macOS 安装包](dist/yuanzhoulvpi2017-dsh-skydive-0.8.2.tgz)
 
 ## 切换模式和话题
 
@@ -24,7 +24,7 @@
 
 ## 独立 Agent 会话（实验分支）
 
-第一次从浮窗发送任务时，插件请 DSH 创建一个名为「Skydive · 桌面助手」的独立会话。使用 DSH 默认的模型和预设，工作目录是 `$DSH_HOME/skydive-workspace`（默认 `~/.dsh/skydive-workspace`）。不会读取当前聊天作为任务上下文。需要操作特定文件时请指明路径。
+第一次从浮窗发送任务时，插件请 DSH 创建一个名为「Skydive · 桌面助手」的独立会话。沿用 DSH 的模型和预设，独立会话在每轮任务前关闭深度思考（`reasoningEffort: off`），不修改其他会话或全局默认值。工作目录是 `$DSH_HOME/skydive-workspace`（默认 `~/.dsh/skydive-workspace`）。不会读取当前聊天作为任务上下文。需要操作特定文件时请指明路径。
 
 切换聊天或进入设置后，浮窗仍能接收回答、补充指令和停止任务。展开面板查看本轮回答，保留最近 12000 个 UTF-16 代码单元。历史消息由 DSH 保存。关闭浮窗不会取消已提交的任务，重新打开将接回同一会话。重启 DSH 或重新加载插件后首次提交将创建新会话。
 

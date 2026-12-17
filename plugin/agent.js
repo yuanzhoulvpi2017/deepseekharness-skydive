@@ -55,6 +55,18 @@ export function installAgent(ctx, current) {
     await controller.rename({sessionId, title:'Skydive · 桌面助手'}).catch(() => {})
     return sessionId
   }
+  // controller.selectModel also saves the global default. Only change this agent.
+  async function disableThinking(signal) {
+    const resolved = await controller.resolveAgent(sessionId)
+    if (resolved.error) throw resolved.error
+    const {agent} = resolved
+    const currentModel = agent.model.current()
+    if (!currentModel || currentModel.reasoningEffort === 'off') return
+    const selection = {...currentModel, reasoningEffort:'off'}
+    await ctx.llm.resolveCallConfig(selection)
+    signal.throwIfAborted()
+    if (agent.status !== 'running') agent.model.select(selection)
+  }
   async function dispatch(panel, {action, text}) {
     if (action === 'stop') {
       panel.admission?.abort()
@@ -77,6 +89,7 @@ export function installAgent(ctx, current) {
     panel.admission = admission
     try {
       if (!sessionId) await (creating ??= create().finally(() => { creating = undefined }))
+      if (!running && action !== 'steer') await disableThinking(admission.signal)
       admission.signal.throwIfAborted()
       if (panel !== current()) throw Error('浮窗已断开')
       if ((action === 'steer') !== running) throw Error('任务状态已变化，请重新确认')

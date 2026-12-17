@@ -75,7 +75,7 @@ async function waitForRequest(text) {
 async function run() {
   const cwd = join(dir, 'sample-repo');
   mkdirSync(cwd);
-  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.8.1.tgz')
+  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.8.2.tgz')
   if (process.env.SKYDIVE_TEST) {
     // Compile test actions into a disposable copy only. The shipped helper has no test channel.
     bundle = join(dir, 'plugin')
@@ -208,6 +208,10 @@ async function run() {
     await page.getByText('新会话', {exact:true}).first().click()
     await launcher.waitFor()
     await waitForRequest('提问：介绍一下科学模式')
+    for (const task of ['任务：打开计算器','问题：如何切换模式','提问：介绍一下科学模式']) {
+      const body = JSON.parse(requests.find(body => body.includes(task)))
+      assert.equal(body.thinking?.type, 'disabled', task + ' thinking=' + JSON.stringify(body.thinking))
+    }
     await button('打开悬浮窗').waitFor()
     assert(!await launcher.getAttribute('title').then(value => value.includes('意外退出')))
     assert.deepEqual(errors, [])
