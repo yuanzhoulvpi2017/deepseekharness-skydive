@@ -1,10 +1,10 @@
-# DSH Pilot 0.4.0
+# DSH Pilot 0.4.1
 
 用文字或中文语音指挥 DeepSeek Harness 操作 Mac，在执行中随时补充指令。打开看屏指导可以边操作边看提示，桌面画笔支持自由画线、直线、箭头和圈选。
 
 ![Pilot 原生悬浮窗](panel-preview.png)
 
-[获取 macOS 安装包](dist/yuanzhoulvpi2017-dsh-pilot-0.4.0.tgz)
+[获取 macOS 安装包](dist/yuanzhoulvpi2017-dsh-pilot-0.4.1.tgz)
 
 ## 安装
 

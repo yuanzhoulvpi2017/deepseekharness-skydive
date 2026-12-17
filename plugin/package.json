@@ -1,6 +1,6 @@
 {
   "name": "@yuanzhoulvpi2017/dsh-pilot",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "type": "module",
   "description": "Desktop actions and live corrections for DeepSeek Harness",

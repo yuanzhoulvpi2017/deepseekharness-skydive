@@ -46,7 +46,7 @@ async function waitForRequest(text) {
 async function run() {
   const cwd = join(dir, 'sample-repo');
   mkdirSync(cwd);
-  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-pilot-0.4.0.tgz')
+  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-pilot-0.4.1.tgz')
   if (process.env.PILOT_TEST) {
     // Compile test actions into a disposable copy only. The shipped helper has no test channel.
     bundle = join(dir, 'plugin')
@@ -99,6 +99,17 @@ async function run() {
   const workspace = result.value.workspace;
   await page.reload({waitUntil: 'domcontentloaded'});
   await button('继续').click();
+  if (process.env.METADATA_TEST) {
+    await page.getByText('插件', {exact:true}).first().click()
+    const pilot = page.getByText('DSH Pilot', {exact:true}).first()
+    await pilot.waitFor()
+    assert.doesNotMatch(await q('body').innerText(), /包元信息错误|icon exceeds|Plugin metadata for/)
+    const icon = pilot.locator('xpath=ancestor::div[.//img][1]').locator('img').first()
+    await icon.evaluate(image => image.decode())
+    assert.equal(await icon.evaluate(image => image.naturalWidth), 256)
+    console.log('Pilot metadata and icon loaded')
+    return
+  }
   await q('[data-row-key="workspace:' + (workspace.workspaceId || workspace.id) + '"]').click();
   await button('选择工作区').filter({hasText: 'sample-repo'}).waitFor();
   await q('[data-pilot] button').first().click()
