@@ -48,6 +48,13 @@ test('sessions are lazy, isolated, and reused after panel replacement', async t 
   assert.equal(creates,0)
   await bridge.dispatch(panel,{action:'execute',text:'one'})
   events['agent/status']({agent,status:'running'})
+  const progress = events['cua/operation-submit']
+  const before = writes.length
+  progress({sessionId:'other',method:'click'})
+  progress({sessionId:agent.id,method:'unknown'})
+  assert.equal(writes.length,before)
+  progress({sessionId:agent.id,method:'paste',target:{appName:'Notes',windowTitle:'private'},text:'sensitive'})
+  assert.deepEqual(writes.at(-1),{operation:'Notes · 粘贴'})
   const stream = (id, type, text) => events['agent/assistant-stream']({agent:{id},frame:{type:'chunk',chunk:{type,text}}})
   stream('other','text-delta','private chat')
   stream(agent.id,'reasoning-delta','reasoning')

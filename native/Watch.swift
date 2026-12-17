@@ -19,6 +19,11 @@ final class Watch: NSObject, SCContentSharingPickerObserver, SCStreamOutput, SCS
     private var followTimer: Timer?
     var frame: (Data) -> Void = { _ in }
     var awaitingAnswer = false
+    private var sourceID: CGWindowID?
+    private var imageCurrent = false
+    var targetID: CGWindowID? { imageCurrent ? sourceID : nil }
+    private(set) var targetSize: CGSize = .zero
+    var screenChanged: () -> Void = {}
 
     func pick(guide: Bool = false) {
         guiding = guide
@@ -41,6 +46,9 @@ final class Watch: NSObject, SCContentSharingPickerObserver, SCStreamOutput, SCS
         followTimer?.invalidate()
         latest = nil
         guiding = false
+        sourceID = nil
+        imageCurrent = false
+        targetSize = .zero
         picker.remove(self)
         picker.isActive = false
         stream?.stopCapture(completionHandler: nil)
@@ -62,6 +70,10 @@ final class Watch: NSObject, SCContentSharingPickerObserver, SCStreamOutput, SCS
             guard self.active, self.stream == nil else { return }
             let config = SCStreamConfiguration()
             let size = filter.contentRect.size
+            if self.guiding, #available(macOS 15.2, *), filter.includedWindows.count == 1 {
+                self.sourceID = filter.includedWindows[0].windowID
+                self.targetSize = size
+            }
             let ratio = min(1, 1200 / max(1, size.width, size.height))
             config.width = self.guiding ? max(2, Int(size.width * ratio)) : 160
             config.height = self.guiding ? max(2, Int(size.height * ratio)) : 100
@@ -106,14 +118,16 @@ final class Watch: NSObject, SCContentSharingPickerObserver, SCStreamOutput, SCS
               status == SCFrameStatus.complete.rawValue else { return }
         latest = buffer
         if !guiding || previous == nil { checkFrame() }
+        else if imageCurrent, let previous, let samples = sample(buffer), Self.differs(previous, samples) {
+            imageCurrent = false
+            screenChanged()
+        }
     }
 
-    private func checkFrame() {
-        guard !awaitingAnswer, let buffer = latest else { return }
-        latest = nil
-        guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return }
+    private func sample(_ buffer: CVPixelBuffer) -> [UInt8]? {
+        guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
         let width = CVPixelBufferGetWidth(buffer)
         let height = CVPixelBufferGetHeight(buffer)
         var samples = [UInt8]()
@@ -123,10 +137,18 @@ final class Watch: NSObject, SCContentSharingPickerObserver, SCStreamOutput, SCS
                 samples.append(UInt8((Int(row[x]) + Int(row[x+1]) * 2 + Int(row[x+2])) / 4))
             }
         }
+        return samples
+    }
+
+    private func checkFrame() {
+        guard !awaitingAnswer, let buffer = latest, let samples = sample(buffer) else { return }
+        latest = nil
         if let previous, !Self.differs(previous, samples) { return }
         let first = previous == nil
         previous = samples
         if guiding {
+            imageCurrent = true
+            screenChanged()
             let image = CIImage(cvPixelBuffer: buffer)
             guard let jpeg = context.jpegRepresentation(of: image, colorSpace: CGColorSpaceCreateDeviceRGB(),
                 options: [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.8])

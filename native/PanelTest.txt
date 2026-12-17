@@ -14,6 +14,10 @@ final class Dictation {
         if active { active = false; ended("听写结束", renewable) }
     }
 }
+let secondScreen = CGRect(x:-1400,y:-100,width:1200,height:800)
+precondition(GuideTarget.location(window:secondScreen, point:CGPoint(x:250,y:750), primaryHeight:900) == CGPoint(x:-1100,y:400))
+var fixture: NSPanel?
+var cover: NSPanel?
 var stage = 0
 Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
     if skydive.waiting { return }
@@ -34,6 +38,11 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         skydive.speech.started()
         precondition(skydive.panel.isVisible && !skydive.dock.isVisible)
         precondition(skydive.panel.frame.height == 60)
+        precondition(abs(skydive.panel.frame.maxY - skydive.dock.frame.maxY) < 1)
+        skydive.panel.switchInput?()
+        precondition(!skydive.speech.active)
+        skydive.panel.switchInput?()
+        precondition(skydive.speech.active)
         precondition(skydive.orb.state == .listening && !skydive.orb.isHidden)
         precondition(skydive.optionsMenu().item(withTitle: "新会话") != nil)
         let canvas = InkCanvas(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
@@ -114,6 +123,8 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         precondition(skydive.speech.active && skydive.continuous)
         precondition(!skydive.cancel.isHidden && skydive.activity.stringValue.contains("运行中"))
         precondition(skydive.expand.title.contains("运行中"))
+        skydive.receive(["operation":"计算器 · 读取界面"])
+        precondition(skydive.activity.stringValue.contains("计算器 · 读取界面"))
         skydive.speech.level(1)
         precondition(skydive.orb.state == .running && skydive.orb.amplitude == 0)
         if let file = CommandLine.arguments.last, file.hasSuffix(".png"),
@@ -127,7 +138,10 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         skydive.speech.finalized()
     case 4:
         precondition(skydive.speech.active && skydive.continuous)
-        skydive.speech.update("停止。")
+        skydive.handleEscape()
+        precondition(skydive.pendingEscape != nil && skydive.activity.stringValue.contains("再按一次"))
+        skydive.handleEscape()
+        precondition(skydive.pendingEscape == nil)
         precondition(!skydive.speech.active && !skydive.continuous)
     case 5:
         guard !skydive.running else { return }
@@ -173,14 +187,47 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         skydive.guidance.show(preview, near: skydive.panel)
         skydive.guidance.answer(["hint": "测试", "x":500.0, "y":500.0])
         precondition(skydive.guidance.marked)
+        skydive.guidance.answer(["hint":"异常坐标", "x":-1.0, "y":1001.0])
+        precondition(!skydive.guidance.marked)
         skydive.guidance.hide()
+        // Exercise the window server using disposable local windows only.
+        let box = NSRect(x:floor(skydive.panel.frame.midX) - 100, y:floor(skydive.panel.frame.minY) - 180, width:200, height:120)
+        let sample = NSPanel(contentRect:box, styleMask:[.borderless,.nonactivatingPanel], backing:.buffered, defer:false)
+        fixture = sample
+        sample.level = .floating
+        sample.orderFrontRegardless()
+    case 13, 14, 15:
+        let sample = fixture!
+        let box = sample.frame
+        let target = GuideTarget(windowID:CGWindowID(sample.windowNumber), size:box.size, point:CGPoint(x:500,y:500))
+        if stage < 15 {
+            precondition(target.visiblePoint(excluding:-1) == CGPoint(x:box.midX, y:box.midY))
+            if stage == 13 {
+                skydive.guidance.show(NSImage(size:box.size), near:skydive.panel)
+                sample.orderFrontRegardless()
+                skydive.guidance.answer(["hint":"测试", "x":500.0, "y":500.0], windowID:target.windowID, windowSize:box.size)
+                precondition(skydive.guidance.pointing)
+                skydive.guidance.clearRing()
+                skydive.guidance.hide()
+                sample.setFrameOrigin(NSPoint(x:box.minX+24,y:box.minY))
+            } else {
+                cover = NSPanel(contentRect:box, styleMask:[.borderless,.nonactivatingPanel], backing:.buffered, defer:false)
+                cover?.level = .floating
+                cover?.orderFrontRegardless()
+            }
+            stage += 1
+            return
+        }
+        precondition(target.visiblePoint(excluding:-1) == nil, "occluded target")
+        cover?.orderOut(nil)
+        sample.orderOut(nil)
         skydive.field.stringValue = "介绍一下科学模式"
         skydive.newSession()
-    case 13:
+    case 16:
         precondition(skydive.replyText.string.isEmpty && skydive.field.stringValue == "介绍一下科学模式")
         precondition(skydive.taskAction == "ask")
         skydive.submit()
-    case 14:
+    case 17:
         guard !skydive.running && skydive.replyText.string.contains("三角函数") else { return }
         precondition(!skydive.replyScroll.isHidden)
         if let file = CommandLine.arguments.last, file.hasSuffix(".png"),
@@ -197,7 +244,7 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         skydive.toggleLive()
         skydive.speech.update("再说一遍")
         skydive.speech.finalized()
-    case 15:
+    case 18:
         guard !skydive.running && skydive.replyText.string.contains("第二轮完成") else { return }
         precondition(skydive.continuous && skydive.speech.active && skydive.orb.state == .listening)
         skydive.receive(["approvalId":"pause"])
@@ -206,17 +253,17 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         precondition(skydive.speech.active && skydive.continuous)
         skydive.listeningSince -= 55
         skydive.speech.stop(renewable: true)
-    case 16:
+    case 19:
         guard skydive.speech.active else { return }
         skydive.speech.update("接着做")
         skydive.speech.finalized()
-    case 17:
+    case 20:
         guard !skydive.running && skydive.replyText.string.contains("第三轮完成") else { return }
         precondition(skydive.continuous && skydive.speech.active)
         skydive.listeningSince -= 55
         skydive.speech.stop(renewable: true)
         skydive.collapse()
-    case 18:
+    case 21:
         precondition(!skydive.speech.active && !skydive.continuous && skydive.renewal == nil)
         skydive.quit()
     default: return

@@ -4,14 +4,21 @@ import Carbon
 final class Panel: NSPanel {
     var options: (() -> NSMenu)?
     var escape: (() -> Void)?
+    var switchInput: (() -> Void)?
     override func sendEvent(_ event: NSEvent) {
         if event.type == .rightMouseDown, let menu = options?(), let view = contentView {
             NSMenu.popUpContextMenu(menu, with: event, for: view)
             return
         }
+        if event.type == .keyDown, event.keyCode == kVK_ANSI_D,
+           event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           let switchInput, (firstResponder as? NSTextView)?.hasMarkedText() != true {
+            if !event.isARepeat { switchInput() }
+            return
+        }
         if event.type == .keyDown, event.keyCode == 53, let escape,
            (firstResponder as? NSTextView)?.hasMarkedText() != true {
-            escape()
+            if !event.isARepeat { escape() }
             return
         }
         super.sendEvent(event)
@@ -44,6 +51,14 @@ final class Skydive: NSObject, NSApplicationDelegate {
     var activityTimer: Timer?
     var startedAt = ProcessInfo.processInfo.systemUptime
     var stopping = false
+    var pendingEscape: Timer?
+    var operation = ""
+    var operationTime: TimeInterval = 0
+    let pauses = [0.8, 1.4, 2.2]
+    var pauseIndex: Int {
+        let saved = UserDefaults.standard.integer(forKey: "speechPauseMilliseconds")
+        return pauses.firstIndex { Int($0 * 1000) == saved } ?? 1
+    }
     var busy: Bool { running || waiting || observer.active || approvalId != nil || questionId != nil }
     let ink = Ink()
     let field = CommandField()
@@ -104,6 +119,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         questionLabel.textColor = SkydiveStyle.mint
         questionLabel.isHidden = true
         root.addSubview(questionLabel)
+        activity.lineBreakMode = .byTruncatingMiddle
         activity.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
         activity.textColor = SkydiveStyle.mint
         cancel.title = ""
@@ -147,7 +163,11 @@ final class Skydive: NSObject, NSApplicationDelegate {
         field.frame = NSRect(x: 20, y: 15, width: 560, height: 28)
         field.setAccessibilityLabel("Skydive 指令")
         panel.options = { [unowned self] in self.optionsMenu() }
-        panel.escape = { [unowned self] in self.collapse() }
+        panel.escape = { [unowned self] in self.handleEscape() }
+        panel.switchInput = { [unowned self] in
+            if self.speech.active || self.continuous { self.endVoice() }
+            else { self.toggleLive() }
+        }
         field.isBezeled = false
         field.drawsBackground = false
         field.controlSize = .large
@@ -191,6 +211,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
             self.refresh(message)
             if self.field.isEditable { self.panel.makeFirstResponder(self.field) }
         }
+        observer.screenChanged = { self.guidance.clearRing() }
         observer.frame = { data in self.requestGuide(data) }
         observer.ended = { message in
             if self.guideId != nil { self.emit(["action": "cancelGuide"]) }
@@ -251,7 +272,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         dismiss.frame = NSRect(x: 132, y: 9, width: 30, height: 30)
         surface.addSubview(dismiss)
         if let screen = NSScreen.main?.visibleFrame {
-            dock.setFrameOrigin(NSPoint(x: screen.midX - dock.frame.width / 2, y: screen.minY + 28))
+            dock.setFrameOrigin(NSPoint(x: screen.midX - dock.frame.width / 2, y: screen.maxY - dock.frame.height - 12))
         }
         refresh("点开始对话开启语音")
         dock.orderFrontRegardless()
@@ -266,7 +287,11 @@ final class Skydive: NSObject, NSApplicationDelegate {
     }
 
     @objc func collapse() {
-        if panel.isVisible { toggle() }
+        if panel.isVisible {
+            let edge = panel.frame
+            dock.setFrameOrigin(NSPoint(x: edge.midX - dock.frame.width/2, y: edge.maxY - dock.frame.height))
+            toggle()
+        }
         dock.orderFrontRegardless()
         refreshActivity()
     }
@@ -275,7 +300,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         if dock.isVisible {
             let screen = dock.screen?.visibleFrame ?? dock.frame
             let x = max(screen.minX, min(screen.maxX - 600, dock.frame.midX - 300))
-            panel.setFrameOrigin(NSPoint(x: x, y: min(screen.maxY - panel.frame.height, dock.frame.minY)))
+            panel.setFrameOrigin(NSPoint(x: x, y: max(screen.minY, min(screen.maxY, dock.frame.maxY) - panel.frame.height)))
             dock.orderOut(nil)
         }
         emit(["action": "expanded"])
@@ -299,7 +324,24 @@ final class Skydive: NSObject, NSApplicationDelegate {
         else { ink.show(near: panel) }
     }
 
+    func handleEscape() {
+        guard busy else { return collapse() }
+        if pendingEscape != nil {
+            pendingEscape?.invalidate()
+            pendingEscape = nil
+            interrupt()
+            return
+        }
+        pendingEscape = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in
+            self?.pendingEscape = nil
+            self?.collapse()
+        }
+        updateActivity()
+    }
+
     func toggle() {
+        pendingEscape?.invalidate()
+        pendingEscape = nil
         if panel.isVisible {
             endVoice()
             observer.stop()
@@ -332,6 +374,15 @@ final class Skydive: NSObject, NSApplicationDelegate {
             item.state = mode == index ? .on : .off
         }
         add("新会话", #selector(newSession), canSwitch)
+        let pace = NSMenu()
+        for (index, title) in ["快速 · 0.8 秒", "标准 · 1.4 秒", "从容 · 2.2 秒"].enumerated() {
+            let item = pace.addItem(withTitle: title, action: #selector(selectPause(_:)), keyEquivalent: "")
+            item.tag = index
+            item.target = self
+            item.state = pauseIndex == index ? .on : .off
+        }
+        let entry = menu.addItem(withTitle:"语音停顿时长", action:nil, keyEquivalent:"")
+        entry.submenu = pace
         menu.addItem(.separator())
         add(continuous || resumeAfterPrompt ? "关闭语音" : "连续语音", #selector(toggleLive), continuous || resumeAfterPrompt || (!speech.active && !waiting && questionId == nil && approvalId == nil && !observer.active))
         add(speech.active ? "结束听写" : "听写", #selector(dictate), !continuous && !waiting && !observer.active && approvalId == nil)
@@ -343,6 +394,10 @@ final class Skydive: NSObject, NSApplicationDelegate {
         add("收起", #selector(collapse))
         add("关闭", #selector(quit))
         return menu
+    }
+
+    @objc func selectPause(_ item: NSMenuItem) {
+        UserDefaults.standard.set(Int(pauses[item.tag] * 1000), forKey:"speechPauseMilliseconds")
     }
 
     @objc func selectMode(_ item: NSMenuItem) {
@@ -365,7 +420,10 @@ final class Skydive: NSObject, NSApplicationDelegate {
         else if observer.active { phase = observer.guiding ? "看屏指导" : "正在观察" }
         else { phase = "运行中" }
         let clock = String(format: "%02d:%02d", elapsed / 60, elapsed % 60)
-        activity.stringValue = phase + "  ·  " + clock
+        let recent = ProcessInfo.processInfo.systemUptime - operationTime < 3
+        let detail = pendingEscape != nil ? "再按一次 Esc 停止" :
+            (phase == "运行中" && recent && !operation.isEmpty ? operation : phase)
+        activity.stringValue = clock + "  ·  " + detail
         expand.title = busy ? " " + phase + " " + clock : "  开始对话"
     }
 
@@ -447,8 +505,9 @@ final class Skydive: NSObject, NSApplicationDelegate {
         }
         var frame = panel.frame
         guard frame.height != height else { return }
+        frame.origin.y = frame.maxY - height
         frame.size.height = height
-        if let screen = panel.screen { frame.origin.y = min(frame.minY, screen.visibleFrame.maxY - height) }
+        if let screen = panel.screen { frame.origin.y = max(screen.visibleFrame.minY, min(frame.minY, screen.visibleFrame.maxY - height)) }
         panel.setFrame(frame, display: true)
     }
 
@@ -461,6 +520,12 @@ final class Skydive: NSObject, NSApplicationDelegate {
     }
 
     func receive(_ data: [String: Any]) {
+        if running, let action = data["operation"] as? String {
+            operation = action
+            operationTime = ProcessInfo.processInfo.systemUptime
+            updateActivity()
+            return
+        }
         if let reply = data["reply"] as? String {
             if replyText.string != reply {
                 let follow = replyText.string.isEmpty || replyScroll.contentView.bounds.maxY >= replyText.bounds.height - 10
@@ -537,11 +602,12 @@ final class Skydive: NSObject, NSApplicationDelegate {
             if data["failed"] as? Bool == true {
                 return observer.stop(data["hint"] as? String ?? "指导失败")
             }
-            guidance.answer(data)
+            guidance.answer(data, windowID:observer.targetID, windowSize:observer.targetSize)
             refresh("看屏指导 · 已分析第 "+String(guideCount)+" 张 · 画面变化时更新")
             return
         }
         if let state = data["running"] as? Bool, running != state {
+            operation = ""
             running = state
             refreshActivity()
             if running { observer.stop() }
@@ -624,7 +690,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         guard continuous else { return }
         silence?.invalidate()
         let command = words.trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
-        if ["停止", "停一下", "停止执行", "取消任务"].contains(command) {
+        if ["停止", "停一下", "停止执行", "取消任务", "我来操作", "我来接管", "停手"].contains(command) {
             field.stringValue = ""
             interrupt()
             return
@@ -635,7 +701,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
             return
         }
         if !command.isEmpty {
-            silence = Timer.scheduledTimer(withTimeInterval: 1.4, repeats: false) { _ in self.finishPhrase() }
+            silence = Timer.scheduledTimer(withTimeInterval: pauses[pauseIndex], repeats: false) { _ in self.finishPhrase() }
         }
     }
 
@@ -689,7 +755,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         guard text.count <= 4000 else { return refresh("问题最多 4000 字") }
         let alert = NSAlert()
         alert.messageText = "选择窗口后开始看屏指导"
-        alert.informativeText = "所选窗口的截图会存入 DSH 附件并发送给 DeepSeek 账号的 Flash 模型。最多 2 分钟、12 张。"
+        alert.informativeText = "提示圈会短暂显示在所选窗口上，不会点击。所选窗口的截图会存入 DSH 附件并发送给 DeepSeek 账号的 Flash 模型。最多 2 分钟、12 张。"
         alert.addButton(withTitle: "选择窗口")
         alert.addButton(withTitle: "取消")
         guard alert.runModal() == .alertFirstButtonReturn, canGuide else { return }
@@ -751,6 +817,8 @@ final class Skydive: NSObject, NSApplicationDelegate {
     }
 
     @objc func cancelTurn() {
+        pendingEscape?.invalidate()
+        pendingEscape = nil
         guard !stopping else { return }
         stopping = running || waiting
         endVoice()

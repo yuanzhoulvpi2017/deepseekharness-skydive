@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 const quiet = '结合授权窗口的可见文字和最新纠正判断语音误识别。可逆导航先尝试，确有歧义只问一个短问题。提交、发布、发送、付款、删除或改权限前需明确确认，孤立的“提交”不算授权。'
 const prompts = {
-  execute: quiet + '普通问题直接回答。需要操作桌面时，请用 DSH 内置 Computer Use（cua）操作用户授权的应用。先观察目标窗口，分步执行并核对结果。工具不可用时说明原因并暂停。任务：',
+  execute: quiet + '普通问题直接回答。需要操作桌面时，请用 DSH 内置 Computer Use（cua）操作用户授权的应用。先观察目标窗口，在同一次工具调用中完成相关的可逆步骤并核对结果。优先使用现有窗口和已知控件，避免反复列窗口、读相同状态或截图。连续两次没有进展就换策略，仍受阻则说明原因并询问用户。用户要看屏幕或操作指定应用时，不擅自改用后台检索、终端或文件搜索。工具不可用时说明原因并暂停。任务：',
   guide: '请用 DSH Computer Use 只读观察用户授权的目标窗口，指出具体控件和下一步操作。禁止点击、输入或修改。无法观察时说明原因。问题：',
   ask: '只根据对话和已有知识回答。不要调用工具、查看屏幕或操作电脑。信息不足时请直接询问用户。提问：',
   steer: quiet + '请调整当前桌面任务，优先按以下新指令继续：',
@@ -14,6 +14,22 @@ const prompts = {
 // Keep using the dedicated session until an explicit reset. Never fall back to the foreground chat.
 export function installAgent(ctx, current) {
   let sessionId, creating, running = false, answer = '', error = '', timer, stepText = false
+  const actions = new Map(Object.entries({
+    launchApp:'打开应用', activate:'切换应用', listWindows:'查找窗口', getState:'读取界面',
+    screenshot:'查看画面', click:'点击控件', invoke:'操作控件', performAction:'操作控件',
+    drag:'拖动', scroll:'滚动', pressKey:'按键', paste:'粘贴', setValue:'填写内容',
+    typeText:'输入文字', listActions:'查找控件', getApp:'连接应用', findApps:'查找应用',
+  }))
+  ctx.on('cua/operation-submit', event => {
+    if (!running || !sessionId || event.sessionId !== sessionId) return
+    const socket = current()?.socket
+    const action = actions.get(event.method)
+    if (!action || !socket?.writable) return
+    // Never forward tool arguments, keystrokes, window titles or screen contents.
+    const app = typeof event.target?.appName === 'string'
+      ? event.target.appName.replace(/[\p{Cc}\p{Cf}]/gu, '').slice(0,40) : ''
+    socket.write(JSON.stringify({operation:app ? app + ' · ' + action : action}) + '\n')
+  })
   let turnMode = 'execute'
   const controller = ctx.sessionController
   function publish() {
