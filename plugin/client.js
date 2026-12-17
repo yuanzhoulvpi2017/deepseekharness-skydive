@@ -3,6 +3,45 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
+    const {createPortal} = require('react-dom')
+    const orbStyle = `
+      [data-skydive] {
+        -webkit-app-region:no-drag; pointer-events:auto; display:grid; place-items:center;
+        width:28px; height:28px; padding:0; border:0; border-radius:50%; cursor:pointer;
+        background:transparent; --flow:12s; --pulse:3.8s;
+      }
+      [data-skydive]:hover, [data-skydive][aria-pressed=true] { --flow:4s; --pulse:1.8s }
+      [data-skydive][data-busy=true] { --flow:2.4s; --pulse:1.2s }
+      [data-skydive]:focus-visible { outline:2px solid #759fff; outline-offset:2px }
+      [data-skydive] .sky-orb {
+        width:23px; height:23px; position:relative; border-radius:50%; isolation:isolate;
+        background:radial-gradient(circle at 48% 42%,#443499,#0a0b38 61%,#397dce 92%);
+        box-shadow:inset 0 0 2px #c4faff,0 0 6px #528aff66;
+        animation:sky-breathe var(--pulse) ease-in-out infinite alternate;
+      }
+      .sky-orb::before, .sky-orb::after, .sky-orb i {
+        content:""; position:absolute; inset:0; border-radius:50%; mix-blend-mode:screen;
+      }
+      .sky-orb::before {
+        background:conic-gradient(from 30deg,#fc259f,transparent 21%,#4a44ff 35%,#1efff2 55%,transparent 74%,#fc259f);
+        animation:sky-flow var(--flow) linear infinite;
+      }
+      .sky-orb::after {
+        background:radial-gradient(ellipse 45% 19% at center,white 3%,#6fffee 35%,transparent 97%),
+          radial-gradient(ellipse 47% 21% at 55% 15%,#ffffffaa,transparent);
+      }
+      .sky-orb i {
+        inset:25% 4%; border:1px solid #91ffff; box-shadow:inset 0 0 5px 1px #15cdc8;
+        transform:rotate(-34deg); animation:sky-wave var(--pulse) ease-in-out infinite alternate;
+      }
+      .sky-orb i+i { border-color:#ffb5ee; box-shadow:inset 0 0 5px 1px #fb248c; transform:rotate(38deg); animation-direction:alternate-reverse }
+      @keyframes sky-flow { to { transform:rotate(360deg) } }
+      @keyframes sky-breathe { to { transform:scale(1.08); box-shadow:inset 0 0 2px #fff,0 0 9px #977aff99 } }
+      @keyframes sky-wave { to { scale:1 .48; rotate:26deg } }
+      @media (prefers-reduced-motion:reduce) {
+        .sky-orb, .sky-orb::before, .sky-orb i { animation:none !important }
+      }
+    `
     const style = {
       display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6,
       fontSize: 12, padding: '5px 8px', lineHeight: 1.5,
@@ -81,7 +120,14 @@ window.__ModuleLoader__.load({
             }
           }
         }
-        function usePanel() {
+        // Keep automatic compact launch and draft access scoped to the composer.
+        let draft = ''
+        function Composer({useInput}) {
+          const value = useInput(input => input.draft)
+          React.useLayoutEffect(() => {
+            draft = value
+            return () => { draft = '' }
+          }, [value])
           React.useEffect(() => {
             function launch() {
               if (!attempted && document.visibilityState === 'visible') toggle(true)
@@ -90,7 +136,7 @@ window.__ModuleLoader__.load({
             document.addEventListener('visibilitychange', launch)
             return () => { clearTimeout(timer); document.removeEventListener('visibilitychange',launch) }
           }, [])
-          return React.useSyncExternalStore(subscribe, () => snapshot)
+          return null
         }
         function Vision({draft: initialDraft}) {
           const [draft, setDraft] = React.useState(initialDraft)
@@ -164,9 +210,9 @@ window.__ModuleLoader__.load({
             image && h('img', {alt:'最近一次模型观察', src:image, style:{width:218, borderRadius:8}}),
             h('span', {role:'status'}, status))
         }
-        function Skydive({useInput}) {
-          const draft = useInput(input => input.draft)
-          const {open,running,error:message} = usePanel()
+        function Skydive() {
+          const {open,running,error:message,header,settingsHost} = React.useSyncExternalStore(subscribe, () => snapshot)
+          const host = settingsHost || header
           const [options, setOptions] = React.useState(false)
           const [vision, setVision] = React.useState(false)
           const dialog = React.useRef(null)
@@ -185,18 +231,18 @@ window.__ModuleLoader__.load({
             dialog.current.showModal()
           }
           const error = !open && message && message !== '悬浮窗已关闭'
-          return h(React.Fragment, null,
-            h('button', {
+          const launcher = h('button', {
               type:'button', 'data-skydive':'', 'aria-label':label, 'aria-pressed':open,
               title:(error ? message : label + ' · 打开即聆听') + ' · 右键查看更多选项',
               onContextMenu:showOptions,
               onClick:event => event.shiftKey ? showOptions(event) : toggle(),
-              style:{display:'grid',placeItems:'center',width:28,height:28,padding:0,
-                border:'none',borderRadius:9,cursor:'pointer',background:open ? '#087761' : '#073f3b',
+              'data-busy':running,
+              style:{...(!host && {position:'fixed',top:11,right:50,zIndex:20}),
                 boxShadow:error ? '0 0 0 2px #ed7062' : 'none'},
-            }, h('svg',{viewBox:'0 0 24 24',width:20,height:20,'aria-hidden':true},
-              h('path',{fill:'#5ff3bc',d:'M3 12 22 2 15 22 10 16 7 20 8 14Z'}),
-              h('path',{fill:'#fff',d:'M2 12 22 2 8 14 7 20 6 14Z'}))),
+            }, h('span',{className:'sky-orb','aria-hidden':true},h('i'),h('i')))
+          return h(React.Fragment, null,
+            h('style',null,orbStyle),
+            host ? createPortal(launcher, host) : launcher,
             h('dialog', {ref:dialog, onClose:() => { setOptions(false); setVision(false) },
               style:{padding:16,borderRadius:16,border:'1px solid #ffffff30',background:'#112b2b',
                 color:'white',width:vision ? 460 : 'fit-content',maxWidth:'90vw'}},
@@ -208,10 +254,20 @@ window.__ModuleLoader__.load({
                   button('电脑控制设置', () => settings('computer'))),
                 button('关闭', () => dialog.current.close()))))
         }
-        const name = 'conversation.input.left'
-        ctx.effect(() => ctx.slots.inject(name, () => ctx.slots.register({
-          name, locale, id: 'dsh-skydive', order: 80,
-        }, props => h(Skydive, { ...props, key: props.sessionId }))))
+        function register(name, render, order = 80) {
+          ctx.effect(() => ctx.slots.inject(name, () => ctx.slots.register({
+            name, locale, id: 'dsh-skydive', order,
+          }, render)))
+        }
+        // Keep the dialog and panel controller alive while the toolbar changes.
+        function anchor(key) {
+          const ref = node => update({[key]:node})
+          return () => h('span', {ref, style:{display:'inline-flex'}})
+        }
+        register('shell.overlay', Skydive)
+        register('conversation.session.header.utilities', anchor('header'))
+        register('settings.action', anchor('settingsHost'))
+        register('conversation.input.left', Composer)
       },
     }
   },

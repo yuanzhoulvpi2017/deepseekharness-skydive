@@ -75,7 +75,7 @@ async function waitForRequest(text) {
 async function run() {
   const cwd = join(dir, 'sample-repo');
   mkdirSync(cwd);
-  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.7.0.tgz')
+  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.7.1.tgz')
   if (process.env.SKYDIVE_TEST) {
     // Compile test actions into a disposable copy only. The shipped helper has no test channel.
     bundle = join(dir, 'plugin')
@@ -143,6 +143,16 @@ async function run() {
   const workspace = result.value.workspace;
   await page.reload({waitUntil: 'domcontentloaded'});
   await button('继续').click();
+  const launcher = q('[data-skydive]')
+  async function checkLauncher() {
+    await launcher.waitFor()
+    assert.equal(await launcher.count(),1)
+    const box = await launcher.boundingBox()
+    assert.equal(await launcher.locator('.sky-orb').count(),1)
+    assert(box && box.y < 60 && box.x > page.viewportSize().width - 300)
+    await launcher.click({trial:true})
+  }
+  await checkLauncher()
   if (process.env.METADATA_TEST) {
     await page.getByText('插件', {exact:true}).first().click()
     const skydive = page.getByText('dsh-skydive', {exact:true}).first()
@@ -151,13 +161,24 @@ async function run() {
     const icon = skydive.locator('xpath=ancestor::div[.//img][1]').locator('img').first()
     await icon.evaluate(image => image.decode())
     assert.equal(await icon.evaluate(image => image.naturalWidth), 256)
-    console.log('Skydive metadata and icon loaded')
+    await checkLauncher()
+    await launcher.click({button:'right'})
+    await button('纯视觉模式').waitFor()
+    await page.keyboard.press('Escape')
+    console.log('Skydive metadata, global launcher and icon loaded')
     return
   }
   await q('[data-row-key="workspace:' + (workspace.workspaceId || workspace.id) + '"]').click();
   await button('选择工作区').filter({hasText: 'sample-repo'}).waitFor();
-  const launcher = q('[data-skydive]')
-  await launcher.waitFor()
+  await checkLauncher()
+  if (process.env.SKY_PREVIEW) {
+    await page.screenshot({path:process.env.SKY_PREVIEW,clip:{x:1140,y:0,width:300,height:70}})
+  }
+  const orb = launcher.locator('.sky-orb')
+  await page.emulateMedia({reducedMotion:'reduce'})
+  assert.equal(await orb.evaluate(el => el.getAnimations({subtree:true}).length),0)
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  assert(await orb.evaluate(el => el.getAnimations({subtree:true}).length) > 0)
   assert.equal(await button('执行桌面任务').count(), 0)
   if (process.env.VISION_TEST) {
     await q('[contenteditable=true]').last().fill('查找网页标题')
@@ -180,7 +201,8 @@ async function run() {
     await waitForRequest('任务：打开计算器')
     assert.equal(await page.getByText(/任务：打开计算器/).count(), 0)
     await page.getByText('插件', {exact:true}).first().click()
-    await launcher.waitFor({state:'detached'})
+    await page.getByText('dsh-skydive', {exact:true}).first().waitFor()
+    await checkLauncher()
     switched = true
     await waitForRequest('问题：如何切换模式')
     await page.getByText('新会话', {exact:true}).first().click()
