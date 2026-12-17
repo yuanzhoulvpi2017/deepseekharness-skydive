@@ -2,9 +2,11 @@ import {guide, installVision} from './vision.js'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
-import { chmodSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { chmodSync, mkdtempSync, rmdir } from 'node:fs'
 
 export const inject = ['connection', 'webServer', 'llm', 'attachments']
+const appPath = fileURLToPath(new URL('./Pilot.app', import.meta.url))
 const executable = fileURLToPath(new URL('./Pilot.app/Contents/MacOS/Pilot', import.meta.url))
 const success = value => ({ ok: true, value })
 const failure = message => ({ ok: false, error: { code: 'pilot/unavailable', message, details: {} } })
@@ -18,25 +20,35 @@ export function apply(ctx) {
     panel.guide?.abort()
     clearTimeout(panel.lease)
     panel.resolve?.(failure(message))
-    panel.child.stdin.end()
-    const timer = setTimeout(() => panel.child.kill(), 1500)
-    timer.unref()
+    panel.socket?.end()
+    panel.server.close(() => rmdir(panel.directory, () => {}))
   }
 
   function start(token) {
     if (process.platform !== 'darwin' || process.arch !== 'arm64') throw Error('悬浮窗需要 Apple 芯片的 Mac')
     // Package managers can strip the executable bit when unpacking a tarball.
     chmodSync(executable, 0o755)
-    const child = spawn(executable, [], { stdio: ['pipe', 'pipe', 'ignore'], env: {
-      HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, PATH: '/usr/bin:/bin',
-    } })
-    const panel = { token, child, queue: [] }
+    const directory = mkdtempSync('/private/tmp/pilot-')
+    const path = directory + '/socket'
+    const server = createServer()
+    const panel = { token, server, directory, queue: [] }
     active = panel
-    const exited = code => close(panel, code === 0 ? '悬浮窗已关闭' : '悬浮窗启动失败或已意外退出')
-    child.once('exit', exited)
-    child.on('error', exited)
-    child.stdin.on('error', exited)
-    createInterface({ input: child.stdout }).on('line', line => {
+    server.on('error', error => close(panel, error.message))
+    server.listen(path, () => {
+      if (active !== panel) return
+      // macOS must associate speech and microphone requests with Pilot.app.
+      const child = spawn('/usr/bin/open', ['-n', '-W', appPath, '--args', '--pilot-channel', path], {stdio:'ignore'})
+      child.once('error', error => close(panel, error.message))
+      child.once('exit', code => close(panel, code === 0 && panel.socket ? '悬浮窗已关闭' : '悬浮窗启动失败或已意外退出'))
+    })
+    server.on('connection', socket => {
+      if (active !== panel || panel.socket) return socket.destroy()
+      panel.socket = socket
+      socket.on('error', () => close(panel, '悬浮窗连接已断开'))
+      socket.on('close', () => close(panel, '悬浮窗已关闭'))
+      createInterface({input:socket}).on('line', receive)
+    })
+    function receive(line) {
       try {
         const event = JSON.parse(line)
         if (active !== panel) return
@@ -48,14 +60,14 @@ export function apply(ctx) {
           const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])
           guide(ctx, event, signal).catch(error => ({hint:error.message, failed:true})).then(reply => {
             if (controller.signal.aborted || active !== panel) return
-            child.stdin.write(JSON.stringify({...reply, guideId:event.guideId}) + '\n')
+            panel.socket.write(JSON.stringify({...reply, guideId:event.guideId}) + '\n')
           })
           return
         }
         if (panel.resolve) panel.resolve(success(event))
         else panel.queue.push(event)
       } catch { close(panel, '悬浮窗返回格式错误') }
-    })
+    }
     return panel
   }
 
@@ -77,7 +89,7 @@ export function apply(ctx) {
     clearTimeout(panel.lease)
     panel.lease = setTimeout(() => close(panel, '会话连接超时'), 30000)
     if (method === 'update') {
-      panel.child.stdin.write(JSON.stringify(body.state) + '\n')
+      panel.socket?.write(JSON.stringify(body.state) + '\n')
       return success({})
     }
     if (method !== 'open' && method !== 'next') return failure('未知请求')

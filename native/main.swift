@@ -111,6 +111,10 @@ final class Pilot: NSObject, NSApplicationDelegate {
         send.layer?.backgroundColor = PilotStyle.mint.cgColor
         send.contentTintColor = PilotStyle.background
         stop.contentTintColor = .systemPink
+        speech.started = {
+            self.refresh(self.continuous ? "正在听 · 停顿后自动发送" : "本机听写 · 结束后请核对文字")
+            self.emit(["action": "listening"])
+        }
         speech.level = { value in self.meter.push(value) }
         speech.update = { self.transcript($0) }
         speech.finalized = { if self.continuous { self.finishPhrase() } }
@@ -260,13 +264,13 @@ final class Pilot: NSObject, NSApplicationDelegate {
         if speech.active { return speech.stop() }
         prefix = field.stringValue
         speech.start()
-        refresh("本机听写 · 结束后请核对文字")
+        refresh("正在准备麦克风和语音识别…")
     }
 
     func listen() {
         prefix = ""
         speech.start()
-        refresh(running ? "正在听取调整指令 · 停顿后自动发送" : "正在听 · 停顿后自动发送")
+        refresh("正在准备麦克风和语音识别…")
     }
 
     func endVoice() {
@@ -395,6 +399,7 @@ final class Pilot: NSObject, NSApplicationDelegate {
     }
 }
 
+connectToPilotHost()
 let app = NSApplication.shared
 let pilot = Pilot()
 app.setActivationPolicy(.accessory)

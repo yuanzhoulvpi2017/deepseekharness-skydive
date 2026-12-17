@@ -3,6 +3,7 @@ precondition(!Watch.differs(blank, blank))
 precondition(Watch.differs(blank, blank.map { _ in 80 }))
 // This test substitutes a recognizer only in the disposable test executable.
 final class Dictation {
+    var started: () -> Void = {}
     var active = false
     var level: (CGFloat) -> Void = { _ in }
     var update: (String) -> Void = { _ in }
@@ -30,7 +31,7 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         precondition(canvas.strokes.count == 3)
         canvas.clear()
         precondition(canvas.strokes.isEmpty)
-        if let file = CommandLine.arguments.dropFirst().first, file.hasSuffix(".png"),
+        if let file = CommandLine.arguments.last, file.hasSuffix(".png"),
            let view = pilot.panel.contentView,
            let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
             view.cacheDisplay(in: view.bounds, to: bitmap)

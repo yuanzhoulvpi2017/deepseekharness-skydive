@@ -53,7 +53,7 @@ window.__ModuleLoader__.load({
           }, [running])
           async function handle(panel, event) {
             const {action, text} = event
-            if (action === 'ready' || action === 'idle') {
+            if (action === 'ready' || action === 'idle' || action === 'listening') {
               panel.ready = true
               return { running: busy.current }
             }

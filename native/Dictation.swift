@@ -9,6 +9,7 @@ final class Dictation {
     private var installed = false
     private var timeout: Timer?
     private(set) var active = false
+    var started: () -> Void = {}
     var finalized: () -> Void = {}
     var level: (CGFloat) -> Void = { _ in }
     var update: (String) -> Void = { _ in }
@@ -78,6 +79,7 @@ final class Dictation {
                 else if result?.isFinal == true { self.finalized(); self.stop() }
             }
         }
+        started()
         timeout = Timer.scheduledTimer(withTimeInterval: 55, repeats: false) { _ in self.stop() }
     }
 }

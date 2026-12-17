@@ -46,7 +46,7 @@ async function waitForRequest(text) {
 async function run() {
   const cwd = join(dir, 'sample-repo');
   mkdirSync(cwd);
-  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-pilot-0.4.2.tgz')
+  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-pilot-0.4.3.tgz')
   if (process.env.PILOT_TEST) {
     // Compile test actions into a disposable copy only. The shipped helper has no test channel.
     bundle = join(dir, 'plugin')
@@ -54,12 +54,12 @@ async function run() {
     const main = join(dir, 'main.swift')
     const host = join(bundle, 'index.js')
     const preview = JSON.stringify(resolve('panel-preview.png'))
-    writeFileSync(host, readFileSync(host, 'utf8').replace('spawn(executable, []', 'spawn(executable, [' + preview + ']'))
+    writeFileSync(host, readFileSync(host, 'utf8').replace("'--pilot-channel', path]", "'--pilot-channel', path, " + preview + "]"))
     const actions = readFileSync('native/PanelTest.txt', 'utf8')
     writeFileSync(main, readFileSync('native/main.swift', 'utf8').replace('app.run()', actions + '\napp.run()'))
     const app = join(bundle, 'Pilot.app')
     execFileSync('swiftc', ['-swift-version','5','-target','arm64-apple-macosx14.0',
-      '-module-cache-path', join(tmpdir(),'pilot-swift'), main, 'native/Watch.swift', 'native/Guidance.swift', 'native/Style.swift', 'native/Ink.swift',
+      '-module-cache-path', join(tmpdir(),'pilot-swift'), main, 'native/Channel.swift', 'native/Watch.swift', 'native/Guidance.swift', 'native/Style.swift', 'native/Ink.swift',
       '-o', join(app, 'Contents/MacOS/Pilot')])
     execFileSync('codesign', ['--force','--sign','-',app])
   }
