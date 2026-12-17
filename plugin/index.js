@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { createServer } from 'node:net'
 import { chmodSync, mkdtempSync, rmdir } from 'node:fs'
 
-export const inject = ['sessionController', 'connection', 'webServer', 'llm', 'attachments']
+export const inject = ['sessionController', 'agentDefaultModel', 'connection', 'webServer', 'llm', 'attachments']
 const appPath = fileURLToPath(new URL('./dsh-skydive.app', import.meta.url))
 const executable = fileURLToPath(new URL('./dsh-skydive.app/Contents/MacOS/dsh-skydive', import.meta.url))
 const success = value => ({ ok: true, value })
@@ -78,8 +78,14 @@ export function apply(ctx) {
           panel.expanded = false
           panel.pending?.finish()
         }
+        if (event.action === 'appDecision') {
+          const pending = panel.pending
+          if (panel.expanded && pending?.approval && pending.id === event.approvalId &&
+              (event.choice === 'session' || event.choice === 'deny')) pending.finish(event.choice)
+          return
+        }
         if (event.action === 'answer') {
-          if (panel.pending && panel.pending.id === event.questionId &&
+          if (panel.pending && !panel.pending.approval && panel.pending.id === event.questionId &&
               typeof event.text === 'string' && event.text.length <= 4000 && event.text.trim()) {
             panel.pending.finish(event.text.trim())
           }

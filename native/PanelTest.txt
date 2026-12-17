@@ -65,6 +65,22 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         skydive.speech.update("打开")
         skydive.speech.update("打开计算器")
     case 1:
+        if skydive.approvalId != nil {
+            precondition(!skydive.speech.active && skydive.field.isHidden)
+            precondition(skydive.questionLabel.stringValue.contains("Calculator"))
+            precondition(!skydive.allowApp.isHidden && !skydive.denyApp.isHidden)
+            if skydive.allowApp.isEnabled {
+                if let file = CommandLine.arguments.last, file.hasSuffix(".png"),
+                   let view = skydive.panel.contentView,
+                   let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                    view.cacheDisplay(in: view.bounds, to: bitmap)
+                    let path = URL(fileURLWithPath: file).deletingLastPathComponent().appendingPathComponent("approval-preview.png")
+                    try? bitmap.representation(using: .png, properties: [:])?.write(to: path)
+                }
+                skydive.allowApp.performClick(nil)
+            }
+            return
+        }
         guard skydive.questionId != nil else { return }
         precondition(skydive.questionLabel.stringValue == "需要哪种模式？ · 标准模式 / 科学模式")
         precondition(!skydive.speech.active && !skydive.continuous)

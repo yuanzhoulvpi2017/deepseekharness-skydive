@@ -84,9 +84,12 @@ test('fresh session clears replies, ignores old events and preserves mode on cor
   const bridge = installAgent({
     on(name,fn) { events[name] = fn },
     effect(fn) { t.after(fn()) },
+    agentDefaultModel:{currentSelection: () => route},
     llm:{async resolveCallConfig() {}},
     sessionController:{
-      async resolveAgent(id) { return {agent:agentWithThinking(id,[])} },
+      async resolveAgent() {
+        return {agent:{model:{current:()=>undefined, select:choice => assert.deepEqual(choice,{...route,reasoningEffort:'off'})}}}
+      },
       async create() { return {sessionId:String(++creates)} },
       async rename() {},
       async prompt(request) { requests.push(request.content[0].text) }

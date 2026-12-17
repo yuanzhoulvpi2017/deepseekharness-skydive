@@ -1,5 +1,32 @@
 import { randomUUID } from 'node:crypto'
 
+// Only the known CUA session grant is supported. Never synthesize persistent grants.
+function applicationName(q) {
+  const name = q.intent?.subject?.name
+  if (q.id !== 'cua-app-access' || q.intent?.kind !== 'approval' || q.multiSelect ||
+      q.intent.approve !== 'Allow for this session' || q.intent.reject !== 'Deny' ||
+      typeof name !== 'string' || !name.trim() || name.length > 48 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name) ||
+      ![q.intent.approve,q.intent.reject].every(label => q.options?.some(o => o.label === label))) return
+  return name
+}
+
+function requestAccess(panel, appName, signal) {
+  const id = randomUUID()
+  return new Promise(resolve => {
+    const abort = () => finish()
+    function finish(choice) {
+      if (panel.pending?.id !== id) return
+      panel.pending = undefined
+      signal?.removeEventListener('abort',abort)
+      if (panel.socket.writable) panel.socket.write(JSON.stringify({dismissApproval:id}) + '\n')
+      resolve(choice)
+    }
+    panel.pending = {id, approval:true, finish}
+    signal?.addEventListener('abort',abort,{once:true})
+    panel.socket.write(JSON.stringify({approvalId:id, appName}) + '\n')
+  })
+}
+
 // Match a prompt claimed by this session in this turn, never a shared global preference.
 export function installQuestions(ctx, current) {
   ctx.on('agent/pre-step', ({agent, turn, messages}, next) => {
@@ -25,7 +52,15 @@ export function installQuestions(ctx, current) {
     if (!agent || panel?.turn?.agent !== agent || !panel.expanded || panel.pending ||
         !panel.socket?.writable || questions.length !== 1 || signal?.aborted) return next()
     const [q] = questions
-    // DSH owns the decision, timeout and consent UI. Never accept a spoken answer here.
+    const appName = applicationName(q)
+    if (appName) {
+      const choice = await requestAccess(panel, appName, signal)
+      signal?.throwIfAborted()
+      if (choice !== 'session' && choice !== 'deny') return next()
+      const label = choice === 'session' ? q.intent.approve : q.intent.reject
+      return {answers:[{id:q.id, selected:[label]}]}
+    }
+    // Other approvals stay with the host.
     if (q.intent?.kind === 'approval') {
       const id = randomUUID()
       panel.socket.write(JSON.stringify({approvalId:id}) + '\n')

@@ -61,8 +61,9 @@ export function installAgent(ctx, current) {
     if (resolved.error) throw resolved.error
     const {agent} = resolved
     const currentModel = agent.model.current()
-    if (!currentModel || currentModel.reasoningEffort === 'off') return
-    const selection = {...currentModel, reasoningEffort:'off'}
+    if (currentModel?.reasoningEffort === 'off') return
+    const {provider, model} = currentModel ?? ctx.agentDefaultModel.currentSelection()
+    const selection = {provider, model, reasoningEffort:'off'}
     await ctx.llm.resolveCallConfig(selection)
     signal.throwIfAborted()
     if (agent.status !== 'running') agent.model.select(selection)
@@ -96,7 +97,7 @@ export function installAgent(ctx, current) {
       panel.sessionId = sessionId
       if (action !== 'steer') turnMode = action === 'observe' ? 'guide' : action
       const prefix = action === 'steer' && turnMode === 'execute' ? prompts.steer : prompts[turnMode]
-      panel.armed = '以下模式仅适用于本轮任务及其补充指令。' + prefix + text
+      panel.armed = '除非用户明确要求其他语言，所有回复（包括报错和工具失败说明）都用简体中文。以下模式仅适用于本轮任务及其补充指令。' + prefix + text
       await controller.prompt({sessionId, requestId:randomUUID(), mode: action === 'steer' ? 'steer' : 'queue',
         content:[{type:'text', text:panel.armed}]}, admission.signal)
       return {ok:true, clear:true, running, message:'已提交至独立会话'}

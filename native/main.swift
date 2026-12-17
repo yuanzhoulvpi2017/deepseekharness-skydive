@@ -37,6 +37,8 @@ final class Skydive: NSObject, NSApplicationDelegate {
     let ink = Ink()
     let field = CommandField()
     var approvalId: String?
+    let allowApp = NSButton()
+    let denyApp = NSButton()
     var questionId: String?
     let questionLabel = NSTextField(wrappingLabelWithString: "")
     let replyScroll = NSScrollView()
@@ -86,6 +88,20 @@ final class Skydive: NSObject, NSApplicationDelegate {
         questionLabel.textColor = SkydiveStyle.mint
         questionLabel.isHidden = true
         root.addSubview(questionLabel)
+        for button in [denyApp, allowApp] {
+            let allow = button === allowApp
+            button.title = allow ? "仅本会话允许" : "拒绝"
+            button.target = self
+            button.action = #selector(decideApp(_:))
+            button.frame = NSRect(x: allow ? 440 : 340, y: 13, width: allow ? 140 : 90, height: 34)
+            button.isBordered = false
+            button.wantsLayer = true
+            button.layer?.cornerRadius = 12
+            button.layer?.backgroundColor = allow ? SkydiveStyle.mint.cgColor : NSColor.white.withAlphaComponent(0.12).cgColor
+            button.contentTintColor = allow ? SkydiveStyle.background : .white
+            button.isHidden = true
+            root.addSubview(button)
+        }
         replyScroll.drawsBackground = false
         replyScroll.hasVerticalScroller = true
         replyScroll.autohidesScrollers = true
@@ -304,6 +320,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         let visible = !notice && !replyText.string.isEmpty
         replyScroll.isHidden = !visible
         var height: CGFloat = notice ? 126 : 60
+        if !allowApp.isHidden { height = 116 }
         if visible {
             let measured = replyText.attributedString().boundingRect(
                 with: NSSize(width: 540, height: 130), options: [.usesLineFragmentOrigin, .usesFontLeading])
@@ -316,6 +333,13 @@ final class Skydive: NSObject, NSApplicationDelegate {
         frame.size.height = height
         if let screen = panel.screen { frame.origin.y = min(frame.minY, screen.visibleFrame.maxY - height) }
         panel.setFrame(frame, display: true)
+    }
+
+    @objc func decideApp(_ button: NSButton) {
+        guard let id = approvalId, !button.isHidden, button.isEnabled else { return }
+        allowApp.isEnabled = false
+        denyApp.isEnabled = false
+        emit(["action":"appDecision", "approvalId":id, "choice":button === allowApp ? "session" : "deny"])
     }
 
     func receive(_ data: [String: Any]) {
@@ -331,7 +355,17 @@ final class Skydive: NSObject, NSApplicationDelegate {
             endVoice()
             approvalId = id
             questionLabel.frame = NSRect(x: 20, y: 59, width: 560, height: 60)
-            questionLabel.stringValue = "等待授权 · 请前往 DSH「Skydive · 桌面助手」会话确认，超时将取消请求。"
+            if let name = data["appName"] as? String {
+                questionLabel.frame = NSRect(x: 20, y: 57, width: 560, height: 44)
+                questionLabel.stringValue = "允许 Skydive 启动、读取、截屏并控制「" + name + "」吗？"
+                field.isHidden = true
+                for button in [denyApp, allowApp] {
+                    button.isEnabled = true
+                    button.isHidden = false
+                }
+            } else {
+                questionLabel.stringValue = "请前往 DSH「Skydive · 桌面助手」会话查看并处理授权请求。"
+            }
             questionLabel.isHidden = false
             layoutReply()
             refresh("")
@@ -339,6 +373,9 @@ final class Skydive: NSObject, NSApplicationDelegate {
         }
         if let id = data["dismissApproval"] as? String, id == approvalId {
             approvalId = nil
+            allowApp.isHidden = true
+            denyApp.isHidden = true
+            field.isHidden = false
             questionLabel.isHidden = true
             layoutReply()
             refresh("")

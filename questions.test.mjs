@@ -46,3 +46,33 @@ test('Only a matching floating task receives simple clarification, never approva
   step(2)
   assert.equal(await ask(request,next),'DSH')
 })
+
+test('app access requires an explicit session decision and respects cancellation', async () => {
+  const events = {}, writes = []
+  const agent = {id:'one'}
+  const panel = {expanded:true, turn:{agent},socket:{writable:true,write:line => writes.push(JSON.parse(line))}}
+  installQuestions({on:(name,fn) => {events[name]=fn}}, () => panel)
+  const intent = {kind:'approval',approve:'Allow for this session',reject:'Deny',subject:{name:'Calculator'}}
+  const q = {id:'cua-app-access',intent,options:[intent.approve,intent.reject,'Always allow'].map(label => ({label}))}
+  const ask = (signal,question=q) => events['user-questions/request']({agent,questions:[question],signal},() => 'DSH')
+  for (const [choice,label] of [['deny',intent.reject],['session',intent.approve]]) {
+    const response = ask()
+    assert.equal(writes.at(-1).appName,'Calculator')
+    const {id,finish} = panel.pending
+    finish(choice)
+    assert.deepEqual(await response,{answers:[{id:q.id,selected:[label]}]})
+    assert.deepEqual(writes.at(-1),{dismissApproval:id})
+  }
+  const collapsed = ask()
+  panel.pending.finish()
+  assert.equal(await collapsed,'DSH')
+  const controller = new AbortController()
+  const timed = ask(controller.signal)
+  const stale = panel.pending
+  controller.abort()
+  await assert.rejects(timed,{name:'AbortError'})
+  stale.finish('session')
+  assert.equal(panel.pending,undefined)
+  assert.equal(await ask(undefined,{...q,id:'cua-system-input'}),'DSH')
+  assert.equal(await ask(undefined,{...q,options:[]}), 'DSH')
+})
