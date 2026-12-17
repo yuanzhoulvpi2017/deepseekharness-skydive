@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@yuanzhoulvpi2017/dsh-pilot',
+  id: '@yuanzhoulvpi2017/dsh-skydive',
   factory(require) {
     const React = require('react')
     const h = React.createElement
@@ -26,8 +26,8 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'locale', 'sessions', 'connection'],
       apply(ctx) {
-        const locale = 'dshPilot'
-        ctx.effect(() => ctx.locale.register(locale, { zh: { title: '桌面助手' }, en: { title: 'Desktop assistant' } }))
+        const locale = 'dshSkydive'
+        ctx.effect(() => ctx.locale.register(locale, { zh: { title: 'dsh-skydive' }, en: { title: 'dsh-skydive' } }))
         function usePanel(sessionId, running, tell) {
           const [open, setOpen] = React.useState(false)
           const current = React.useRef(null)
@@ -35,7 +35,7 @@ window.__ModuleLoader__.load({
           const rpc = ctx.connection.rpc
           async function call(panel, method, state) {
             const signal = method === 'close' ? new AbortController().signal : panel.abort.signal
-            const result = await rpc.call('/dsh-pilot', method, { token: panel.token, state }, signal)
+            const result = await rpc.call('/dsh-skydive', method, { token: panel.token, state }, signal)
             if (!result.ok) throw Error(result.error.message)
             return result.value
           }
@@ -45,7 +45,12 @@ window.__ModuleLoader__.load({
             panel.abort.abort()
             call(panel, 'close').catch(() => {})
           }
-          React.useEffect(() => () => disconnect(current.current), [])
+          React.useEffect(() => {
+            const timer = setTimeout(() => {
+              if (!current.current && document.visibilityState === 'visible') toggle(true)
+            }, 500)
+            return () => { clearTimeout(timer); disconnect(current.current) }
+          }, [])
           React.useEffect(() => {
             busy.current = running
             const panel = current.current
@@ -53,9 +58,14 @@ window.__ModuleLoader__.load({
           }, [running])
           async function handle(panel, event) {
             const {action, text} = event
+            if (action === 'expanded' || action === 'compact') {
+              panel.compact = action === 'compact'
+              setOpen(!panel.compact)
+              return {running: busy.current}
+            }
             if (action === 'ready' || action === 'idle' || action === 'listening') {
               panel.ready = true
-              return { running: busy.current }
+              return { running: busy.current, expand: action === 'ready' && !panel.compact }
             }
             if (action === 'stop') {
               await ctx.sessions.scope(sessionId).get('conversation').cancel()
@@ -71,20 +81,27 @@ window.__ModuleLoader__.load({
             if (!result.ok) throw Error(result.error.message)
             return { ok: true, clear: true, message: '已提交至 DSH' }
           }
-          async function toggle() {
+          async function toggle(compact = false) {
+            const existing = current.current
+            if (existing?.compact) {
+              existing.compact = false
+              setOpen(true)
+              if (existing.ready) call(existing, 'update', {expand:true}).catch(error => tell(error.message))
+              return
+            }
             if (current.current) {
               disconnect(current.current)
               setOpen(false)
               return
             }
-            const panel = { token: crypto.randomUUID(), abort: new AbortController() }
+            const panel = { compact, token: crypto.randomUUID(), abort: new AbortController() }
             current.current = panel
-            setOpen(true)
-            tell('正在打开悬浮窗…')
+            setOpen(!compact)
+            tell('')
             try {
               let event = await call(panel, 'open')
               while (current.current === panel) {
-                if (event.action === 'ready') tell('悬浮窗已连接 · ' + event.shortcut)
+                if (event.action === 'ready') tell('')
                 const state = await handle(panel, event).catch(error => ({ok: false, message: error.message}))
                 if (current.current !== panel) break
                 await call(panel, 'update', state)
@@ -111,7 +128,7 @@ window.__ModuleLoader__.load({
           const owner = React.useRef(null)
           function request(run, method, data = {}) {
             const signal = method === 'stop' ? new AbortController().signal : run.controller.signal
-            return ctx.connection.rpc.call('/pilot-vision', method, {token:run.token, ...data}, signal)
+            return ctx.connection.rpc.call('/skydive-vision', method, {token:run.token, ...data}, signal)
               .then(result => {
                 if (!result.ok) throw Error(result.error.message)
                 return result.value
@@ -173,7 +190,7 @@ window.__ModuleLoader__.load({
             image && h('img', {alt:'最近一次模型观察', src:image, style:{width:218, borderRadius:8}}),
             h('span', {role:'status'}, status))
         }
-        function Pilot({sessionId, useSession, useInput}) {
+        function Skydive({sessionId, useSession, useInput}) {
           const running = useSession(state => state.running)
           const draft = useInput(input => input.draft)
           const [message, tell] = React.useState('')
@@ -198,7 +215,7 @@ window.__ModuleLoader__.load({
           const error = !open && message && message !== '悬浮窗已关闭'
           return h(React.Fragment, null,
             h('button', {
-              type:'button', 'data-pilot':'', 'aria-label':label, 'aria-pressed':open,
+              type:'button', 'data-skydive':'', 'aria-label':label, 'aria-pressed':open,
               title:(error ? message : label + ' · 打开即聆听') + ' · 右键查看更多选项',
               onContextMenu:showOptions,
               onClick:event => event.shiftKey ? showOptions(event) : toggle(),
@@ -221,8 +238,8 @@ window.__ModuleLoader__.load({
         }
         const name = 'conversation.input.left'
         ctx.effect(() => ctx.slots.inject(name, () => ctx.slots.register({
-          name, locale, id: 'dsh-pilot', order: 80,
-        }, props => h(Pilot, { ...props, key: props.sessionId }))))
+          name, locale, id: 'dsh-skydive', order: 80,
+        }, props => h(Skydive, { ...props, key: props.sessionId }))))
       },
     }
   },

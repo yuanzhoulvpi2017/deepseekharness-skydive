@@ -1,5 +1,5 @@
 {
-  "name": "dsh-pilot-development",
+  "name": "dsh-skydive-development",
   "private": true,
   "scripts": {
     "bundle": "sh native/build.sh && npm pack ./plugin --pack-destination dist",

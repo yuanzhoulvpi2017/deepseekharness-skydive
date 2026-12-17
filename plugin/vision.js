@@ -59,8 +59,8 @@ export function installVision(ctx) {
     run.controller.abort()
   }
   ctx.effect(() => () => { if (active) stop(active) })
-  ctx.connection.rpc.handle('/pilot-vision', async (method, body, signal, peer) => {
-    const error = message => ({ok:false, error:{code:'pilot/vision', message, details:{}}})
+  ctx.connection.rpc.handle('/skydive-vision', async (method, body, signal, peer) => {
+    const error = message => ({ok:false, error:{code:'skydive/vision', message, details:{}}})
     const success = value => ({ok:true, value})
     if (peer?.principal?.kind !== 'owner' || typeof body?.token !== 'string' || body.token.length < 24) {
       return error('需要所有者权限')

@@ -1,6 +1,6 @@
 node_modules/
 .DS_Store
-plugin/Pilot.app/
+plugin/dsh-skydive.app/
 .env
 .env.*
 .credentials.yaml

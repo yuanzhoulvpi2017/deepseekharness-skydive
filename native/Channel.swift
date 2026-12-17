@@ -3,13 +3,13 @@ import Darwin
 
 // LaunchServices starts the app independently of the DSH process. Reconnect
 // the line protocol over a socket in the host's private temporary directory.
-func connectToPilotHost() {
-    guard let index = CommandLine.arguments.firstIndex(of: "--pilot-channel"),
+func connectToSkydiveHost() {
+    guard let index = CommandLine.arguments.firstIndex(of: "--skydive-channel"),
           index + 1 < CommandLine.arguments.count else { exit(1) }
     let path = CommandLine.arguments[index + 1]
     var address = sockaddr_un()
     let bytes = path.utf8CString
-    guard path.hasPrefix("/private/tmp/pilot-"), path.hasSuffix("/socket"),
+    guard path.hasPrefix("/private/tmp/skydive-"), path.hasSuffix("/socket"),
           bytes.count <= MemoryLayout.size(ofValue: address.sun_path) else { exit(1) }
     address.sun_family = sa_family_t(AF_UNIX)
     address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)

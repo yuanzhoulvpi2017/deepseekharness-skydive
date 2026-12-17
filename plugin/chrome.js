@@ -8,7 +8,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 // Private Chrome pipe, no listening port, no user profile. Only the startup
 // handshake sees an opaque target id. No page evaluation or document queries.
 export async function openChrome(url, signal) {
-  const folder = await mkdtemp(join(tmpdir(), 'pilot-chrome-'))
+  const folder = await mkdtemp(join(tmpdir(), 'skydive-chrome-'))
   const child = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
     '--user-data-dir=' + folder, '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-extensions', '--window-size=960,640',

@@ -6,7 +6,7 @@ import {once} from 'node:events'
 import {randomUUID} from 'node:crypto'
 
 const dsh = '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh'
-const home = mkdtempSync(join(tmpdir(),'pilot-trial-'))
+const home = mkdtempSync(join(tmpdir(),'skydive-trial-'))
 const env = {...process.env, DSH_HOME:home}
 for (const key of ['DSH_PROFILE','DSH_PROFILE_DIR','DEEPSEEK_API_KEY','DEEPSEEK_BASE_URL']) delete env[key]
 const token = randomUUID()
@@ -15,7 +15,7 @@ mkdirSync(cwd)
 let server
 let request
 try {
-  execFileSync(dsh, ['plugin','--profile','web','add',resolve('dist/yuanzhoulvpi2017-dsh-pilot-0.4.3.tgz'),'--offline'], {env,cwd})
+  execFileSync(dsh, ['plugin','--profile','web','add',resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.5.0.tgz'),'--offline'], {env,cwd})
   writeFileSync(join(home, 'profiles/web/cordis.patch.yml'), '- id: credentials\n  config:\n    path: ' + JSON.stringify(join(homedir(), '.dsh/.credentials.yaml')) + '\n')
   server = spawn(dsh, ['web','--no-open','--host','127.0.0.1','--port','0'], {cwd,env})
   const url = await new Promise((resolve,reject) => {
@@ -32,7 +32,7 @@ try {
   request = await playwright.newContext()
   await request.get(url.href)
   async function rpc(action) {
-    const method = 'pilot-vision/' + action
+    const method = 'skydive-vision/' + action
     const r = await request.post(url.origin + '/' + method,{data:{
       type:'client-request', rpcId:randomUUID(), method:action, payload:{token,url:'https://www.selenium.dev/selenium/web/web-form.html',goal:'只在 Selenium 测试表单中点击 Default checkbox 使它选中。选中后用 DONE 回答状态。不要提交表单，不要操作其他控件。'},
     }})
@@ -42,7 +42,7 @@ try {
     return result.value
   }
   await rpc('start')
-  const out = mkdtempSync(join(tmpdir(),'pilot-frames-'))
+  const out = mkdtempSync(join(tmpdir(),'skydive-frames-'))
   console.log(out)
   try {
     for (let i=0; i<5; i++) {

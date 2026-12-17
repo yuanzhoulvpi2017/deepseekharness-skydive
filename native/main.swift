@@ -13,12 +13,15 @@ final class CommandField: NSTextField {
     }
 }
 
-final class Pilot: NSObject, NSApplicationDelegate {
+final class Skydive: NSObject, NSApplicationDelegate {
     let panel = Panel(contentRect: NSRect(x: 0, y: 0, width: 600, height: 186),
                       styleMask: [.borderless, .nonactivatingPanel],
                       backing: .buffered, defer: false)
+    let dock = Panel(contentRect: NSRect(x: 0, y: 0, width: 202, height: 48),
+                     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    let expand = NSButton()
     let ink = Ink()
-    let meter = VoiceMeter(frame: NSRect(x: 478, y: 144, width: 66, height: 24))
+    let meter = VoiceMeter(frame: NSRect(x: 443, y: 144, width: 66, height: 24))
     let field = CommandField()
     let label = NSTextField(labelWithString: "")
     let mic = NSButton()
@@ -53,40 +56,43 @@ final class Pilot: NSObject, NSApplicationDelegate {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.appearance = NSAppearance(named: .darkAqua)
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 186))
-        root.wantsLayer = true
-        root.layer?.backgroundColor = PilotStyle.background.cgColor
-        root.layer?.cornerRadius = 22
-        root.layer?.borderWidth = 1
-        root.layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
+        let root = SkySurface(frame: NSRect(x: 0, y: 0, width: 600, height: 186))
+        panel.hasShadow = true
+        panel.title = "dsh-skydive"
         panel.contentView = root
         let logo = NSImageView(frame: NSRect(x: 16, y: 139, width: 34, height: 34))
-        logo.image = NSImage(named: "Pilot")
+        logo.image = NSImage(named: "dsh-skydive")
         logo.wantsLayer = true
         logo.layer?.cornerRadius = 9
         logo.layer?.masksToBounds = true
-        let title = NSTextField(labelWithString: "Pilot")
-        title.font = .systemFont(ofSize: 17, weight: .bold)
-        title.frame = NSRect(x: 58, y: 144, width: 46, height: 24)
-        label.frame = NSRect(x: 110, y: 146, width: 358, height: 19)
+        let title = NSTextField(labelWithString: "dsh-skydive")
+        title.font = .systemFont(ofSize: 15, weight: .bold)
+        title.frame = NSRect(x: 58, y: 145, width: 98, height: 22)
+        label.frame = NSRect(x: 162, y: 146, width: 274, height: 19)
         label.font = .systemFont(ofSize: 12)
-        label.textColor = PilotStyle.secondary
+        label.textColor = SkydiveStyle.secondary
         label.lineBreakMode = .byTruncatingTail
-        field.frame = NSRect(x: 16, y: 91, width: 568, height: 34)
-        field.bezelStyle = .roundedBezel
+        field.frame = NSRect(x: 29, y: 93, width: 542, height: 28)
+        let entry = NSView(frame: NSRect(x: 16, y: 84, width: 568, height: 48))
+        entry.wantsLayer = true
+        entry.layer?.cornerRadius = 16
+        entry.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.075).cgColor
+        root.addSubview(entry)
+        field.isBezeled = false
+        field.drawsBackground = false
         field.controlSize = .large
         field.backgroundColor = NSColor(srgbRed: 0.09, green: 0.18, blue: 0.18, alpha: 1)
         field.font = .systemFont(ofSize: 17)
-        field.placeholderString = "说出或输入任务，例如在浏览器里查找这周的天气"
+        field.placeholderString = "说出任务，或点这里打字…"
         field.beginTyping = { [weak self] in
             if self?.speech.active == true { self?.endVoice() }
         }
         field.target = self
         field.action = #selector(submit)
         field.focusRingType = .none
-        let note = NSTextField(labelWithString: "连续语音停顿后自动发送  ·  说“停止”打断任务  ·  说“关闭语音”结束聆听")
+        let note = NSTextField(labelWithString: "⌃⌥V  切换语音      ⌃⌥.  停止任务      ↵  发送")
         note.font = .systemFont(ofSize: 11)
-        note.textColor = PilotStyle.secondary
+        note.textColor = SkydiveStyle.secondary
         note.frame = NSRect(x: 18, y: 12, width: 560, height: 18)
         for view in [logo, title, label, meter, field, note] { root.addSubview(view) }
         func control(_ button: NSButton, _ text: String, _ symbol: String, _ hint: String,
@@ -95,21 +101,24 @@ final class Pilot: NSObject, NSApplicationDelegate {
             button.frame = NSRect(x: x, y: 41, width: width, height: 34)
             button.target = self
             button.action = action
-            PilotStyle.style(button, symbol: symbol, hint: hint)
+            SkydiveStyle.style(button, symbol: symbol, hint: hint)
             root.addSubview(button)
         }
         control(mic, "听写", "mic", "听写后手动确认", #selector(dictate), 16, 80)
         control(live, "连续语音", "waveform", "连续语音 · 停顿后发送", #selector(toggleLive), 102, 112)
         control(guide, "看屏指导", "viewfinder", "选择窗口并查看指引", #selector(showGuide), 220, 100)
         control(watch, "", "eye", "画面变化后复查一次", #selector(observe), 326, 38)
-        control(NSButton(), "", "pencil.tip", "在桌面画线和标注", #selector(drawOnScreen), 370, 38)
-        control(stop, "停止", "stop.fill", "停止本轮", #selector(cancelTurn), 414, 72)
+        control(NSButton(), "标注", "pencil.tip", "在桌面画线和标注", #selector(drawOnScreen), 370, 72)
+        control(stop, "", "stop.fill", "停止本轮", #selector(cancelTurn), 448, 38)
         control(send, "执行", "arrow.up", "提交当前任务", #selector(submit), 492, 92)
+        let fold = NSButton()
+        control(fold, "", "minus", "收起并停止听取", #selector(collapse), 518, 30)
+        fold.frame = NSRect(x: 518, y: 141, width: 30, height: 30)
         let close = NSButton()
         control(close, "", "xmark", "关闭悬浮窗", #selector(quit), 554, 30)
         close.frame = NSRect(x: 554, y: 141, width: 30, height: 30)
-        send.layer?.backgroundColor = PilotStyle.mint.cgColor
-        send.contentTintColor = PilotStyle.background
+        send.layer?.backgroundColor = SkydiveStyle.mint.cgColor
+        send.contentTintColor = SkydiveStyle.background
         stop.contentTintColor = .systemPink
         speech.started = {
             self.refresh(self.continuous ? "正在听 · 停顿后自动发送" : "本机听写 · 结束后请核对文字")
@@ -139,27 +148,55 @@ final class Pilot: NSObject, NSApplicationDelegate {
             var id = EventHotKeyID()
             guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                                     nil, MemoryLayout<EventHotKeyID>.size, nil, &id) == noErr,
-                  id.signature == 0x50494c54 else { return OSStatus(eventNotHandledErr) }
-            if id.id == 1 { pilot.toggle() }
-            if id.id == 2 { pilot.interrupt() }
-            if id.id == 3 { pilot.voiceShortcut() }
+                  id.signature == 0x534b5944 else { return OSStatus(eventNotHandledErr) }
+            if id.id == 1 { skydive.toggle() }
+            if id.id == 2 { skydive.interrupt() }
+            if id.id == 3 { skydive.voiceShortcut() }
             return noErr
         }, 1, &event, nil, nil)
         let code = RegisterEventHotKey(UInt32(kVK_ANSI_P), UInt32(controlKey | optionKey),
-                                      EventHotKeyID(signature: 0x50494c54, id: 1),
+                                      EventHotKeyID(signature: 0x534b5944, id: 1),
                                       GetApplicationEventTarget(), 0, &hotkey)
         shortcut = code == noErr ? "⌃⌥P 显示或隐藏" : "快捷键被占用"
         let stopCode = RegisterEventHotKey(UInt32(kVK_ANSI_Period), UInt32(controlKey | optionKey),
-                                         EventHotKeyID(signature: 0x50494c54, id: 2),
+                                         EventHotKeyID(signature: 0x534b5944, id: 2),
                                          GetApplicationEventTarget(), 0, &stopKey)
         if stopCode == noErr { shortcut += "  ·  ⌃⌥. 停止" }
         let voiceCode = RegisterEventHotKey(UInt32(kVK_ANSI_V), UInt32(controlKey | optionKey),
-                                          EventHotKeyID(signature: 0x50494c54, id: 3),
+                                          EventHotKeyID(signature: 0x534b5944, id: 3),
                                           GetApplicationEventTarget(), 0, &voiceKey)
         if voiceCode == noErr { shortcut += "  ·  ⌃⌥V 连续语音" }
-        panel.center()
-        refresh(shortcut)
-        show()
+        dock.title = "dsh-skydive"
+        dock.level = .floating
+        dock.isOpaque = false
+        dock.backgroundColor = .clear
+        dock.hasShadow = true
+        dock.hidesOnDeactivate = false
+        dock.isMovableByWindowBackground = true
+        dock.collectionBehavior = panel.collectionBehavior
+        dock.appearance = panel.appearance
+        let surface = SkySurface(frame: dock.frame)
+        dock.contentView = surface
+        expand.title = " dsh-skydive"
+        expand.target = self
+        expand.action = #selector(show)
+        SkydiveStyle.style(expand, symbol: "waveform", hint: "展开并开始语音")
+        expand.font = .systemFont(ofSize: 14, weight: .semibold)
+        expand.contentTintColor = SkydiveStyle.mint
+        expand.layer?.backgroundColor = NSColor.clear.cgColor
+        expand.frame = NSRect(x: 19, y: 5, width: 134, height: 38)
+        surface.addSubview(expand)
+        let dismiss = NSButton()
+        dismiss.target = self
+        dismiss.action = #selector(quit)
+        SkydiveStyle.style(dismiss, symbol: "xmark", hint: "关闭浮条")
+        dismiss.frame = NSRect(x: 160, y: 9, width: 30, height: 30)
+        surface.addSubview(dismiss)
+        if let screen = NSScreen.main?.visibleFrame {
+            dock.setFrameOrigin(NSPoint(x: screen.midX - 101, y: screen.minY + 28))
+        }
+        refresh("点波形开始语音")
+        dock.orderFrontRegardless()
         emit(["action": "ready", "shortcut": shortcut])
         DispatchQueue.global().async {
             while let line = readLine() {
@@ -170,7 +207,19 @@ final class Pilot: NSObject, NSApplicationDelegate {
         }
     }
 
-    func show() {
+    @objc func collapse() {
+        if panel.isVisible { toggle() }
+        dock.orderFrontRegardless()
+    }
+
+    @objc func show() {
+        if dock.isVisible {
+            let screen = dock.screen?.visibleFrame ?? dock.frame
+            let x = max(screen.minX, min(screen.maxX - 600, dock.frame.midX - 300))
+            panel.setFrameOrigin(NSPoint(x: x, y: min(screen.maxY - 186, dock.frame.minY)))
+            dock.orderOut(nil)
+        }
+        emit(["action": "expanded"])
         panel.makeKeyAndOrderFront(nil)
         if text.isEmpty && !waiting && !observer.active && !speech.active {
             continuous = true
@@ -196,6 +245,7 @@ final class Pilot: NSObject, NSApplicationDelegate {
             observer.stop()
             ink.hide()
             panel.orderOut(nil)
+            emit(["action": "compact"])
         } else { show() }
     }
 
@@ -210,12 +260,12 @@ final class Pilot: NSObject, NSApplicationDelegate {
         label.stringValue = message
         label.toolTip = message
         live.title = continuous ? "关闭语音" : "连续语音"
-        live.contentTintColor = continuous ? PilotStyle.mint : .white
+        live.contentTintColor = continuous ? SkydiveStyle.mint : .white
         live.isEnabled = continuous || (!observer.active && !waiting && !speech.active)
         guide.title = observer.guiding ? "结束指导" : "看屏指导"
         guide.isEnabled = observer.guiding || (!observer.active && !waiting && !speech.active && !running)
         mic.title = speech.active && !continuous ? "结束" : "听写"
-        watch.contentTintColor = observer.active ? PilotStyle.mint : .white
+        watch.contentTintColor = observer.active ? SkydiveStyle.mint : .white
         watch.toolTip = observer.active ? "取消观察" : "变化后复查一次"
         field.isEditable = !waiting && !speech.active && !observer.active
         send.title = running ? "补充指令" : "执行"
@@ -226,6 +276,7 @@ final class Pilot: NSObject, NSApplicationDelegate {
     }
 
     func receive(_ data: [String: Any]) {
+        if data["expand"] as? Bool == true && !panel.isVisible { show() }
         if let id = data["guideId"] as? String {
             guard id == guideId, observer.guiding else { return }
             guideId = nil
@@ -399,9 +450,9 @@ final class Pilot: NSObject, NSApplicationDelegate {
     }
 }
 
-connectToPilotHost()
+connectToSkydiveHost()
 let app = NSApplication.shared
-let pilot = Pilot()
+let skydive = Skydive()
 app.setActivationPolicy(.accessory)
-app.delegate = pilot
+app.delegate = skydive
 app.run()

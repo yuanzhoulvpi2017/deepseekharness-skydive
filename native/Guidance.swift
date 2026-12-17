@@ -12,7 +12,7 @@ final class Guidance {
     var marked: Bool { !marker.isHidden }
 
     init() {
-        window.title = "Pilot · 看屏指导"
+        window.title = "dsh-skydive · 看屏指导"
         window.level = .floating
         window.hidesOnDeactivate = false
         window.isReleasedWhenClosed = false

@@ -6,10 +6,10 @@ import { createServer } from 'node:net'
 import { chmodSync, mkdtempSync, rmdir } from 'node:fs'
 
 export const inject = ['connection', 'webServer', 'llm', 'attachments']
-const appPath = fileURLToPath(new URL('./Pilot.app', import.meta.url))
-const executable = fileURLToPath(new URL('./Pilot.app/Contents/MacOS/Pilot', import.meta.url))
+const appPath = fileURLToPath(new URL('./dsh-skydive.app', import.meta.url))
+const executable = fileURLToPath(new URL('./dsh-skydive.app/Contents/MacOS/dsh-skydive', import.meta.url))
 const success = value => ({ ok: true, value })
-const failure = message => ({ ok: false, error: { code: 'pilot/unavailable', message, details: {} } })
+const failure = message => ({ ok: false, error: { code: 'skydive/unavailable', message, details: {} } })
 
 export function apply(ctx) {
   installVision(ctx)
@@ -28,7 +28,7 @@ export function apply(ctx) {
     if (process.platform !== 'darwin' || process.arch !== 'arm64') throw Error('悬浮窗需要 Apple 芯片的 Mac')
     // Package managers can strip the executable bit when unpacking a tarball.
     chmodSync(executable, 0o755)
-    const directory = mkdtempSync('/private/tmp/pilot-')
+    const directory = mkdtempSync('/private/tmp/skydive-')
     const path = directory + '/socket'
     const server = createServer()
     const panel = { token, server, directory, queue: [] }
@@ -36,8 +36,8 @@ export function apply(ctx) {
     server.on('error', error => close(panel, error.message))
     server.listen(path, () => {
       if (active !== panel) return
-      // macOS must associate speech and microphone requests with Pilot.app.
-      const child = spawn('/usr/bin/open', ['-n', '-W', appPath, '--args', '--pilot-channel', path], {stdio:'ignore'})
+      // macOS must associate speech and microphone requests with dsh-skydive.app.
+      const child = spawn('/usr/bin/open', ['-n', '-W', appPath, '--args', '--skydive-channel', path], {stdio:'ignore'})
       child.once('error', error => close(panel, error.message))
       child.once('exit', code => close(panel, code === 0 && panel.socket ? '悬浮窗已关闭' : '悬浮窗启动失败或已意外退出'))
     })
@@ -72,7 +72,7 @@ export function apply(ctx) {
   }
 
   ctx.effect(() => () => { if (active) close(active, '插件已停用') })
-  ctx.connection.rpc.handle('/dsh-pilot', async (method, body, signal, peer) => {
+  ctx.connection.rpc.handle('/dsh-skydive', async (method, body, signal, peer) => {
     if (peer?.principal?.kind !== 'owner' || typeof body?.token !== 'string' || body.token.length < 24) {
       return failure('需要 DSH 所有者权限')
     }

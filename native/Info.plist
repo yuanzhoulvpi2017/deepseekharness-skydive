@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>com.yuanzhoulvpi2017.dsh-pilot</string>
-<key>CFBundleIconFile</key><string>Pilot.icns</string>
-<key>CFBundleName</key><string>DSH Pilot</string>
-<key>CFBundleExecutable</key><string>Pilot</string>
+<key>CFBundleIdentifier</key><string>com.yuanzhoulvpi2017.dsh-skydive</string>
+<key>CFBundleIconFile</key><string>dsh-skydive.icns</string>
+<key>CFBundleDisplayName</key><string>dsh-skydive</string>
+<key>CFBundleName</key><string>dsh-skydive</string>
+<key>CFBundleExecutable</key><string>dsh-skydive</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>7</string>
-<key>CFBundleShortVersionString</key><string>0.4.3</string>
+<key>CFBundleVersion</key><string>8</string>
+<key>CFBundleShortVersionString</key><string>0.5.0</string>
 <key>LSUIElement</key><true/>
-<key>NSMicrophoneUsageDescription</key><string>打开 Pilot 悬浮窗时开始本机语音识别，停顿后自动提交指令。</string>
+<key>NSMicrophoneUsageDescription</key><string>打开 dsh-skydive 悬浮窗时开始本机语音识别，停顿后自动提交指令。</string>
 <key>NSSpeechRecognitionUsageDescription</key><string>使用本机中文听写，将语音转换成可编辑指令。</string>
 </dict></plist>

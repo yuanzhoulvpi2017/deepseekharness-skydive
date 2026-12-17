@@ -9,17 +9,21 @@ final class Dictation {
     var update: (String) -> Void = { _ in }
     var finalized: () -> Void = {}
     var ended: (String) -> Void = { _ in }
-    func start() { active = true }
+    func start() { active = true; DispatchQueue.main.async { self.started() } }
     func stop() {
         if active { active = false; ended("听写结束") }
     }
 }
 var stage = 0
 Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
-    if pilot.waiting { return }
+    if skydive.waiting { return }
     switch stage {
     case 0:
-        guard pilot.panel.isVisible else { return }
+        guard skydive.dock.isVisible else { return }
+        precondition(!skydive.speech.active)
+        skydive.expand.performClick(nil)
+        skydive.speech.started()
+        precondition(skydive.panel.isVisible && !skydive.dock.isVisible)
         let canvas = InkCanvas(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
         for pen in Pen.allCases {
             canvas.pen = pen
@@ -32,69 +36,69 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         canvas.clear()
         precondition(canvas.strokes.isEmpty)
         if let file = CommandLine.arguments.last, file.hasSuffix(".png"),
-           let view = pilot.panel.contentView,
+           let view = skydive.panel.contentView,
            let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
             view.cacheDisplay(in: view.bounds, to: bitmap)
             try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
         }
-        precondition(pilot.speech.active && pilot.continuous)
-        pilot.toggle()
-        precondition(!pilot.speech.active && !pilot.panel.isVisible)
-        pilot.voiceShortcut()
-        precondition(pilot.speech.active && pilot.continuous)
-        pilot.field.beginTyping()
-        precondition(!pilot.speech.active && pilot.field.isEditable)
-        pilot.field.stringValue = "草稿"
-        pilot.toggle()
-        pilot.toggle()
-        precondition(!pilot.speech.active && pilot.field.stringValue == "草稿")
-        pilot.field.stringValue = ""
-        pilot.toggle()
-        pilot.toggle()
-        precondition(pilot.speech.active && pilot.continuous)
-        pilot.speech.update("打开")
-        pilot.speech.update("打开计算器")
+        precondition(skydive.speech.active && skydive.continuous)
+        skydive.collapse()
+        precondition(skydive.dock.isVisible && !skydive.speech.active && !skydive.panel.isVisible)
+        skydive.voiceShortcut()
+        precondition(skydive.speech.active && skydive.continuous)
+        skydive.field.beginTyping()
+        precondition(!skydive.speech.active && skydive.field.isEditable)
+        skydive.field.stringValue = "草稿"
+        skydive.toggle()
+        skydive.toggle()
+        precondition(!skydive.speech.active && skydive.field.stringValue == "草稿")
+        skydive.field.stringValue = ""
+        skydive.toggle()
+        skydive.toggle()
+        precondition(skydive.speech.active && skydive.continuous)
+        skydive.speech.update("打开")
+        skydive.speech.update("打开计算器")
     case 1:
-        guard pilot.running else { return }
-        precondition(pilot.speech.active && pilot.continuous)
-        pilot.speech.update("改为科学模式")
-        pilot.speech.finalized()
+        guard skydive.running else { return }
+        precondition(skydive.speech.active && skydive.continuous)
+        skydive.speech.update("改为科学模式")
+        skydive.speech.finalized()
     case 2:
-        precondition(pilot.speech.active && pilot.continuous)
-        pilot.speech.update("停止。")
-        precondition(!pilot.speech.active && !pilot.continuous)
+        precondition(skydive.speech.active && skydive.continuous)
+        skydive.speech.update("停止。")
+        precondition(!skydive.speech.active && !skydive.continuous)
     case 3:
-        guard !pilot.running else { return }
-        pilot.field.stringValue = "如何切换模式"
-        pilot.observer.changed()
+        guard !skydive.running else { return }
+        skydive.field.stringValue = "如何切换模式"
+        skydive.observer.changed()
     case 4:
-        guard pilot.running else { return }
-        pilot.stop.performClick(nil)
+        guard skydive.running else { return }
+        skydive.stop.performClick(nil)
     case 5:
-        guard !pilot.running else { return }
-        pilot.field.stringValue = ""
-        pilot.live.performClick(nil)
-        precondition(pilot.speech.active)
-        pilot.speech.update("画箭头")
-        pilot.speech.finalized()
-        precondition(pilot.ink.active && pilot.ink.canvas.pen == .arrow)
+        guard !skydive.running else { return }
+        skydive.field.stringValue = ""
+        skydive.live.performClick(nil)
+        precondition(skydive.speech.active)
+        skydive.speech.update("画箭头")
+        skydive.speech.finalized()
+        precondition(skydive.ink.active && skydive.ink.canvas.pen == .arrow)
     case 6:
-        pilot.speech.update("切换圈选")
-        pilot.speech.finalized()
-        precondition(pilot.ink.canvas.pen == .ellipse)
+        skydive.speech.update("切换圈选")
+        skydive.speech.finalized()
+        precondition(skydive.ink.canvas.pen == .ellipse)
     case 7:
-        pilot.speech.update("退出画线")
-        pilot.speech.finalized()
-        precondition(!pilot.ink.active)
+        skydive.speech.update("退出画线")
+        skydive.speech.finalized()
+        precondition(!skydive.ink.active)
     case 8:
-        pilot.speech.update("关闭语音")
-        precondition(!pilot.speech.active)
+        skydive.speech.update("关闭语音")
+        precondition(!skydive.speech.active)
         let preview = NSImage(size: NSSize(width: 400, height: 300))
-        pilot.guidance.show(preview, near: pilot.panel)
-        pilot.guidance.answer(["hint": "测试", "x":500.0, "y":500.0])
-        precondition(pilot.guidance.marked)
-        pilot.guidance.hide()
-        pilot.quit()
+        skydive.guidance.show(preview, near: skydive.panel)
+        skydive.guidance.answer(["hint": "测试", "x":500.0, "y":500.0])
+        precondition(skydive.guidance.marked)
+        skydive.guidance.hide()
+        skydive.quit()
     default: return
     }
     stage += 1

@@ -113,12 +113,12 @@ final class Ink: NSObject {
         let bar = NSView(frame: NSRect(x: 0, y: 0, width: 426, height: 48))
         bar.wantsLayer = true
         bar.layer?.cornerRadius = 16
-        bar.layer?.backgroundColor = PilotStyle.background.cgColor
+        bar.layer?.backgroundColor = SkydiveStyle.background.cgColor
         palette.contentView = bar
         func item(_ name: String, _ title: String, _ selector: Selector, _ x: Int) -> NSButton {
             let button = NSButton(title: "", target: self, action: selector)
             button.frame = NSRect(x: x, y: 7, width: 34, height: 34)
-            PilotStyle.style(button, symbol: name, hint: title)
+            SkydiveStyle.style(button, symbol: name, hint: title)
             bar.addSubview(button)
             return button
         }

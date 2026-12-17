@@ -10,7 +10,7 @@ import {chromium} from 'playwright';
 
 const macCLI = '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh';
 const dsh = process.env.DSH_BIN || (existsSync(macCLI) ? macCLI : 'dsh');
-const dir = mkdtempSync(join(realpathSync(tmpdir()), 'pilot-e2e-'));
+const dir = mkdtempSync(join(realpathSync(tmpdir()), 'skydive-e2e-'));
 const home = join(dir, 'profile');
 const env = {...process.env, DSH_HOME: home};
 for (const k of ['DSH_PROFILE', 'DSH_PROFILE_DIR', 'DEEPSEEK_API_KEY', 'DEEPSEEK_BASE_URL']) delete env[k];
@@ -21,7 +21,7 @@ const mock = createServer(async (req, res) => {
 
   if (req.url === '/v1/files') {
     res.setHeader('Content-Type', 'application/json')
-    return res.end(JSON.stringify({id:'file-pilot', object:'file', bytes:body.length, created_at:Math.floor(Date.now()/1000),
+    return res.end(JSON.stringify({id:'file-skydive', object:'file', bytes:body.length, created_at:Math.floor(Date.now()/1000),
       expires_at:Math.floor(Date.now()/1000)+3600, purpose:'vision', filename:'test.jpeg', status:'processed'}))
   }
   requests.push(body)
@@ -30,7 +30,7 @@ const mock = createServer(async (req, res) => {
 })
 mock.listen(0, '127.0.0.1')
 await once(mock, 'listening')
-env.DEEPSEEK_API_KEY = 'sk-pilot-test'
+env.DEEPSEEK_API_KEY = 'sk-skydive-test'
 env.DEEPSEEK_BASE_URL = 'http://127.0.0.1:' + mock.address().port
 let server, browser, page;
 const errors = [];
@@ -46,21 +46,21 @@ async function waitForRequest(text) {
 async function run() {
   const cwd = join(dir, 'sample-repo');
   mkdirSync(cwd);
-  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-pilot-0.4.3.tgz')
-  if (process.env.PILOT_TEST) {
+  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.5.0.tgz')
+  if (process.env.SKYDIVE_TEST) {
     // Compile test actions into a disposable copy only. The shipped helper has no test channel.
     bundle = join(dir, 'plugin')
     cpSync('plugin', bundle, { recursive: true })
     const main = join(dir, 'main.swift')
     const host = join(bundle, 'index.js')
     const preview = JSON.stringify(resolve('panel-preview.png'))
-    writeFileSync(host, readFileSync(host, 'utf8').replace("'--pilot-channel', path]", "'--pilot-channel', path, " + preview + "]"))
+    writeFileSync(host, readFileSync(host, 'utf8').replace("'--skydive-channel', path]", "'--skydive-channel', path, " + preview + "]"))
     const actions = readFileSync('native/PanelTest.txt', 'utf8')
     writeFileSync(main, readFileSync('native/main.swift', 'utf8').replace('app.run()', actions + '\napp.run()'))
-    const app = join(bundle, 'Pilot.app')
+    const app = join(bundle, 'dsh-skydive.app')
     execFileSync('swiftc', ['-swift-version','5','-target','arm64-apple-macosx14.0',
-      '-module-cache-path', join(tmpdir(),'pilot-swift'), main, 'native/Channel.swift', 'native/Watch.swift', 'native/Guidance.swift', 'native/Style.swift', 'native/Ink.swift',
-      '-o', join(app, 'Contents/MacOS/Pilot')])
+      '-module-cache-path', join(tmpdir(),'skydive-swift'), main, 'native/Channel.swift', 'native/Watch.swift', 'native/Guidance.swift', 'native/Style.swift', 'native/Ink.swift',
+      '-o', join(app, 'Contents/MacOS/dsh-skydive')])
     execFileSync('codesign', ['--force','--sign','-',app])
   }
   execFileSync(dsh, ['plugin', '--profile', 'web', 'add', bundle, '--offline'], {cwd, env, stdio: 'pipe'});
@@ -84,7 +84,7 @@ async function run() {
   page.setDefaultTimeout(8000);
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', msg => {
-    if (msg.type() === 'error' && /pilot|slot entry|TypeError/i.test(msg.text())) errors.push(msg.text().slice(0, 350));
+    if (msg.type() === 'error' && /skydive|slot entry|TypeError/i.test(msg.text())) errors.push(msg.text().slice(0, 350));
   });
   const q = selector => page.locator(selector);
 
@@ -101,18 +101,18 @@ async function run() {
   await button('继续').click();
   if (process.env.METADATA_TEST) {
     await page.getByText('插件', {exact:true}).first().click()
-    const pilot = page.getByText('DSH Pilot', {exact:true}).first()
-    await pilot.waitFor()
+    const skydive = page.getByText('dsh-skydive', {exact:true}).first()
+    await skydive.waitFor()
     assert.doesNotMatch(await q('body').innerText(), /包元信息错误|icon exceeds|Plugin metadata for/)
-    const icon = pilot.locator('xpath=ancestor::div[.//img][1]').locator('img').first()
+    const icon = skydive.locator('xpath=ancestor::div[.//img][1]').locator('img').first()
     await icon.evaluate(image => image.decode())
     assert.equal(await icon.evaluate(image => image.naturalWidth), 256)
-    console.log('Pilot metadata and icon loaded')
+    console.log('Skydive metadata and icon loaded')
     return
   }
   await q('[data-row-key="workspace:' + (workspace.workspaceId || workspace.id) + '"]').click();
   await button('选择工作区').filter({hasText: 'sample-repo'}).waitFor();
-  const launcher = q('[data-pilot]')
+  const launcher = q('[data-skydive]')
   await launcher.waitFor()
   assert.equal(await button('执行桌面任务').count(), 0)
   if (process.env.VISION_TEST) {
@@ -122,7 +122,7 @@ async function run() {
     await page.getByLabel('目标网页').fill('https://www.selenium.dev/selenium/web/web-form.html')
     await page.getByLabel('模型来源').selectOption('deepseek-official')
     await button('启动纯视觉').click()
-    await waitForRequest('查找网页标题').catch(async error => { console.log(await q('[data-pilot]').innerText(), requests.length); throw error })
+    await waitForRequest('查找网页标题').catch(async error => { console.log(await q('[data-skydive]').innerText(), requests.length); throw error })
     const prompt = JSON.parse(requests.find(body => body.includes('查找网页标题')))
     assert(!prompt.tools?.length)
     assert(prompt.messages.some(message => message.content.some(part => part.type === 'image')))
@@ -131,8 +131,7 @@ async function run() {
     console.log('Screenshot-only request and cancel passed')
     return
   }
-  if (process.env.PILOT_TEST) {
-    await launcher.click()
+  if (process.env.SKYDIVE_TEST) {
     await button('关闭悬浮窗').waitFor()
     await waitForRequest('任务：打开计算器')
     await waitForRequest('问题：如何切换模式')
@@ -147,7 +146,7 @@ async function run() {
   await button(process.env.VOICE ? '语音设置' : '电脑控制设置').click()
   await page.getByText(process.env.VOICE ? '@deepseek-ai/dsh-experimental-voice-input-bundle' : '自动电脑操作', {exact:true}).first().waitFor()
   assert.deepEqual(errors, [])
-  console.log('pilot ok')
+  console.log('skydive ok')
 }
 try { await run() } finally {
 
