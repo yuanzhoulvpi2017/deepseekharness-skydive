@@ -98,6 +98,15 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         skydive.speech.finalized()
         precondition(!skydive.ink.active)
     case 10:
+        skydive.speech.update("指路模式")
+        skydive.speech.finalized()
+        precondition(skydive.taskAction == "observe")
+    case 11:
+        precondition(skydive.speech.active)
+        skydive.speech.update("问答模式")
+        skydive.speech.finalized()
+        precondition(skydive.taskAction == "ask")
+    case 12:
         skydive.speech.update("关闭语音")
         precondition(!skydive.speech.active)
         let preview = NSImage(size: NSSize(width: 400, height: 300))
@@ -106,8 +115,12 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         precondition(skydive.guidance.marked)
         skydive.guidance.hide()
         skydive.field.stringValue = "介绍一下科学模式"
+        skydive.fresh.performClick(nil)
+    case 13:
+        precondition(skydive.replyText.string.isEmpty && skydive.field.stringValue == "介绍一下科学模式")
+        precondition(skydive.send.title == "提问")
         skydive.submit()
-    case 11:
+    case 14:
         guard !skydive.running && skydive.replyText.string.contains("三角函数") else { return }
         precondition(!skydive.replyScroll.isHidden)
         if let file = CommandLine.arguments.last, file.hasSuffix(".png"),

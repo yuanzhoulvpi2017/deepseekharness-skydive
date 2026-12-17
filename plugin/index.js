@@ -66,7 +66,7 @@ export function apply(ctx) {
           agent.publish()
           event.running = agent.running
         }
-        if (['stop','execute','observe','steer'].includes(event.action)) {
+        if (['newSession','ask','stop','execute','observe','steer'].includes(event.action)) {
           agent.dispatch(panel,event).catch(error => ({ok:false,message:error.message || '提交失败'}))
             .then(reply => {
               if (active === panel && panel.socket.writable) panel.socket.write(JSON.stringify(reply) + '\n')

@@ -56,3 +56,47 @@ test('sessions are lazy, isolated, and reused after panel replacement', async t 
   events['agent/status']({agent,status:'idle'})
   await assert.rejects(bridge.dispatch(panel,{action:'steer',text:'late'}),/状态已变化/)
 })
+
+test('fresh session clears replies, ignores old events and preserves mode on corrections', async t => {
+  const old = process.env.DSH_HOME
+  const home = mkdtempSync(join(tmpdir(),'skydive-reset-'))
+  process.env.DSH_HOME = home
+  t.after(() => {
+    if (old === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = old
+    rmSync(home, {recursive:true,force:true})
+  })
+  const events = {}, writes = [], requests = []
+  const panel = {notify(){}, socket:{writable:true, write:line => writes.push(JSON.parse(line))}}
+  let creates = 0
+  const bridge = installAgent({
+    on(name,fn) { events[name] = fn },
+    effect(fn) { t.after(fn()) },
+    sessionController:{
+      async create() { return {sessionId:String(++creates)} },
+      async rename() {},
+      async prompt(request) { requests.push(request.content[0].text) }
+    }
+  }, () => panel)
+  const send = action => bridge.dispatch(panel,{action,text:'试试'})
+  const status = (id,status) => events['agent/status']({agent:{id},status})
+  const first = send('ask')
+  await assert.rejects(send('newSession'), /先结束/)
+  await first
+  status('1','running')
+  await assert.rejects(send('newSession'), /先结束/)
+  await send('steer')
+  assert.match(requests[1], /不要调用工具/)
+  status('1','idle')
+  await send('newSession')
+  assert.equal(creates,1)
+  assert.equal(panel.armed,undefined)
+  assert.deepEqual(writes.at(-1),{running:false,reply:''})
+  await send('observe')
+  assert.equal(panel.sessionId,'2')
+  status('1','running')
+  assert.equal(bridge.running,false)
+  status('2','running')
+  await send('steer')
+  assert.match(requests[3], /禁止点击/)
+})

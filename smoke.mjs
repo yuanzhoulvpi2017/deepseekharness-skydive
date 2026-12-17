@@ -44,7 +44,7 @@ const mock = createServer(async (req, res) => {
   if (req.method === 'GET') res.end(JSON.stringify({data:[{id:'deepseek-v4-pro'}]}))
   else {
     res.writeHead(200, {'Content-Type':'text/event-stream'}).flushHeaders()
-    if (process.env.SKYDIVE_TEST && body.includes('任务：介绍一下科学模式')) {
+    if (process.env.SKYDIVE_TEST && body.includes('提问：介绍一下科学模式')) {
       return sendText(res,'科学模式可以计算三角函数、对数和幂。打开计算器的「显示」菜单，选择「科学型」即可切换。',true)
     }
     if (process.env.SKYDIVE_TEST && body.includes('任务：打开计算器') && !body.includes('问题：如何切换模式')) {
@@ -75,7 +75,7 @@ async function waitForRequest(text) {
 async function run() {
   const cwd = join(dir, 'sample-repo');
   mkdirSync(cwd);
-  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.6.0.tgz')
+  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.7.0.tgz')
   if (process.env.SKYDIVE_TEST) {
     // Compile test actions into a disposable copy only. The shipped helper has no test channel.
     bundle = join(dir, 'plugin')
@@ -123,7 +123,7 @@ async function run() {
     server.on('exit', code => { clearTimeout(timeout); reject(Error('Harness exited ' + code)); });
   });
   const origin = new URL(url).origin;
-  browser = await chromium.launch();
+  browser = await chromium.launch(process.env.CHROME_TEST ? {channel:'chrome'} : {});
   page = await browser.newPage({locale: 'zh-CN', viewport: {width: 1440, height: 890}});
   page.setDefaultTimeout(8000);
   page.on('pageerror', error => errors.push(error.message));
@@ -185,14 +185,16 @@ async function run() {
     await waitForRequest('问题：如何切换模式')
     await page.getByText('新会话', {exact:true}).first().click()
     await launcher.waitFor()
-    await waitForRequest('任务：介绍一下科学模式')
+    await waitForRequest('提问：介绍一下科学模式')
     await button('打开悬浮窗').waitFor()
     assert(!await launcher.getAttribute('title').then(value => value.includes('意外退出')))
     assert.deepEqual(errors, [])
     const admissions = [...hostLog.matchAll(/SKYTEST (session-[\w-]+) (\w+)/g)]
-    assert.deepEqual(admissions.map(m=>m[2]), ['execute','steer','observe','execute'])
-    assert.equal(new Set(admissions.map(m=>m[1])).size,1)
-    console.log('Independent stream after unmount, single agent, inline DSH question and reply, auto-listen, hide, resume, draft, typing, steer and stop passed')
+    assert.deepEqual(admissions.map(m=>m[2]), ['execute','steer','observe','ask'])
+    assert.equal(new Set(admissions.slice(0,3).map(m=>m[1])).size,1)
+    assert.notEqual(admissions[0][1], admissions[3][1])
+    assert(!requests.find(body => body.includes('提问：介绍一下科学模式')).includes('任务：打开计算器'))
+    console.log('Independent stream after unmount, mode switch, fresh session, inline DSH question and reply, auto-listen, hide, resume, draft, typing, steer and stop passed')
     return
   }
   await launcher.click({button:'right'})

@@ -38,6 +38,16 @@ final class Skydive: NSObject, NSApplicationDelegate {
     var continuous = false
     var silence: Timer?
     var voiceKey: EventHotKeyRef?
+    let modes = NSSegmentedControl(labels: ["自动", "只问答", "指路"], trackingMode: .selectOne, target: nil, action: nil)
+    let fresh = NSButton()
+    var taskAction: String {
+        if running { return "steer" }
+        switch modes.selectedSegment {
+        case 1: return "ask"
+        case 2: return "observe"
+        default: return "execute"
+        }
+    }
     let send = NSButton()
     let watch = NSButton()
     let stop = NSButton()
@@ -119,10 +129,10 @@ final class Skydive: NSObject, NSApplicationDelegate {
         field.target = self
         field.action = #selector(submit)
         field.focusRingType = .none
-        let note = NSTextField(labelWithString: "⌃⌥V  切换语音      ⌃⌥.  停止任务      ↵  发送")
+        let note = NSTextField(labelWithString: "⌃⌥V  语音      ⌃⌥.  停止      ↵  发送")
         note.font = .systemFont(ofSize: 11)
         note.textColor = SkydiveStyle.secondary
-        note.frame = NSRect(x: 18, y: 12, width: 560, height: 18)
+        note.frame = NSRect(x: 359, y: 10, width: 225, height: 18)
         for view in [logo, title, label, meter, field, note] { root.addSubview(view) }
         func control(_ button: NSButton, _ text: String, _ symbol: String, _ hint: String,
                      _ action: Selector, _ x: Int, _ width: Int) {
@@ -140,6 +150,14 @@ final class Skydive: NSObject, NSApplicationDelegate {
         control(NSButton(), "标注", "pencil.tip", "在桌面画线和标注", #selector(drawOnScreen), 370, 72)
         control(stop, "", "stop.fill", "停止本轮", #selector(cancelTurn), 448, 38)
         control(send, "执行", "arrow.up", "提交当前任务", #selector(submit), 492, 92)
+        modes.selectedSegment = 0
+        modes.target = self
+        modes.action = #selector(modeChanged)
+        modes.frame = NSRect(x: 16, y: 6, width: 208, height: 28)
+        modes.toolTip = "自动执行、只用对话回答，或通过 DSH 观察窗口并指路"
+        root.addSubview(modes)
+        control(fresh, "新会话", "plus", "下次发送时开始独立会话，保留草稿和 DSH 历史", #selector(newSession), 232, 96)
+        fresh.frame = NSRect(x: 232, y: 7, width: 96, height: 26)
         let fold = NSButton()
         control(fold, "", "minus", "收起并停止听取", #selector(collapse), 518, 30)
         fold.frame = NSRect(x: 518, y: 141, width: 30, height: 30)
@@ -297,7 +315,9 @@ final class Skydive: NSObject, NSApplicationDelegate {
         watch.contentTintColor = observer.active ? SkydiveStyle.mint : .white
         watch.toolTip = observer.active ? "取消观察" : "变化后复查一次"
         field.isEditable = !waiting && !speech.active && !observer.active
-        send.title = questionId != nil ? "回复" : running ? "补充指令" : "执行"
+        modes.isEnabled = questionId == nil && !running && !waiting && !observer.active
+        fresh.isEnabled = modes.isEnabled
+        send.title = questionId != nil ? "回复" : running ? "补充指令" : taskAction == "ask" ? "提问" : taskAction == "observe" ? "指路" : "执行"
         send.isEnabled = field.isEditable
         watch.isEnabled = questionId == nil && !running && !waiting && !speech.active && !observer.guiding
         mic.isEnabled = !waiting && !observer.active && !continuous
@@ -445,6 +465,24 @@ final class Skydive: NSObject, NSApplicationDelegate {
     func finishPhrase() {
         guard continuous, !waiting, !text.isEmpty else { return }
         let command = text.trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
+        let switches = ["自动模式": 0, "问答模式": 1, "指路模式": 2]
+        if command == "新会话" || switches[command] != nil {
+            field.stringValue = ""
+            guard modes.isEnabled else {
+                endVoice()
+                return refresh("请先结束当前任务")
+            }
+            if let index = switches[command] {
+                endVoice()
+                modes.selectedSegment = index
+                modeChanged()
+                continuous = true
+                DispatchQueue.main.async {
+                    if self.continuous && self.panel.isVisible { self.listen() }
+                }
+            } else { newSession() }
+            return
+        }
         if ink.respond(to: command, near: panel) {
             endVoice()
             field.stringValue = ""
@@ -464,7 +502,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         guard text.count <= 4000 else { endVoice(); return refresh("指令过长，请编辑后再发送") }
         waiting = true
         speech.stop()
-        post(running ? "steer" : "execute")
+        post(taskAction)
     }
 
     @objc func showGuide() {
@@ -492,6 +530,20 @@ final class Skydive: NSObject, NSApplicationDelegate {
         emit(["action":"guide", "guideId":id, "text":text, "image":data.base64EncodedString()])
     }
 
+    @objc func modeChanged() {
+        refresh(["自动判断是否需要操作电脑", "只用对话回答 · 提示模型不使用工具", "请说明目标窗口和问题 · 提示模型只读观察"][modes.selectedSegment])
+    }
+
+    @objc func newSession() {
+        guard fresh.isEnabled else { return }
+        waiting = true
+        silence?.invalidate()
+        speech.stop()
+        if !text.isEmpty { continuous = false }
+        refresh("正在切换会话…")
+        emit(["action": "newSession"])
+    }
+
     @objc func observe() {
         if observer.active { return observer.stop() }
         guard !text.isEmpty, text.count <= 4000 else { return refresh("请先填写目标应用和复查问题，例如 Safari 下载完成了吗？") }
@@ -509,7 +561,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
             emit(["action":"answer", "questionId":id, "text":text])
             return
         }
-        post(running ? "steer" : "execute")
+        post(taskAction)
     }
 
     func interrupt() {

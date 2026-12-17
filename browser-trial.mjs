@@ -15,7 +15,7 @@ mkdirSync(cwd)
 let server
 let request
 try {
-  execFileSync(dsh, ['plugin','--profile','web','add',resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.6.0.tgz'),'--offline'], {env,cwd})
+  execFileSync(dsh, ['plugin','--profile','web','add',resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.7.0.tgz'),'--offline'], {env,cwd})
   writeFileSync(join(home, 'profiles/web/cordis.patch.yml'), '- id: credentials\n  config:\n    path: ' + JSON.stringify(join(homedir(), '.dsh/.credentials.yaml')) + '\n')
   server = spawn(dsh, ['web','--no-open','--host','127.0.0.1','--port','0'], {cwd,env})
   const url = await new Promise((resolve,reject) => {

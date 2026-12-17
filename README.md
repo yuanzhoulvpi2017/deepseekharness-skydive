@@ -1,10 +1,24 @@
-# dsh-skydive 0.6.0
+# dsh-skydive 0.7.0
 
 用文字或中文语音指挥 DeepSeek Harness 操作 Mac，在执行中随时补充指令。打开看屏指导可以边操作边看提示，桌面画笔支持自由画线、直线、箭头和圈选。
 
 ![dsh-skydive 原生悬浮窗](panel-preview.png)
 
-[获取 macOS 安装包](dist/yuanzhoulvpi2017-dsh-skydive-0.6.0.tgz)
+[获取 macOS 安装包](dist/yuanzhoulvpi2017-dsh-skydive-0.7.0.tgz)
+
+## 切换模式和话题
+
+浮窗底部可以选模式。连续语音开启时，也可以单独说一句切换口令，等下一次开始听取再说任务。
+
+| 模式 | 语音口令 | 用法 |
+| --- | --- | --- |
+| 自动（默认） | 自动模式 | 普通问题直接答，需要操作时使用 DSH 工具，例如「帮我打开计算器」 |
+| 只问答 | 问答模式 | 提示模型仅根据对话和已有知识回答，例如「科学模式有什么用」 |
+| 指路 | 指路模式 | 提示模型只读观察授权窗口，例如「计算器里在哪切换科学模式」 |
+
+切换模式保留对话。运行中发送的补充指令沿用本轮模式，结束后可以切换。「只问答」和「指路」依靠提示词约束模型，工具权限仍由 DSH 决定。「看屏指导」按钮另行启动连续截图指导，眼睛按钮单独触发一次只读复查。
+
+点「新会话」或单独说「新会话」，浮窗清除上一轮回答，保留当前模式和输入草稿，下次发送时创建独立对话。原会话仍可在 DSH 中查看。新会话共用同一个工作目录，文件和桌面状态不变。
 
 ## 独立 Agent 会话（实验分支）
 
@@ -16,7 +30,7 @@
 
 ## 安装
 
-1. 在 Apple 芯片 Mac 上安装 DeepSeek Harness。要求 macOS 14 或更新版本，测试使用 DSH 0.3.0-rc.2 的本机 Web 客户端。
+1. 在 Apple 芯片 Mac 上安装 DeepSeek Harness。要求 macOS 14 或更新版本，测试使用 DSH 0.3.0-rc.3 的本机 Web 客户端。
 2. 在 DSH 的「插件 → 添加插件」中选择下载的 tgz 文件并启用。打开会话，屏幕底部自动出现 dsh-skydive 浮条，待机时不打开麦克风。升级前请移除旧版插件，避免重复入口。
 3. 要操作桌面，右键点击纸飞机，选择「电脑控制设置」启用「自动电脑操作」，按 macOS 的提示配置辅助功能、屏幕录制及应用授权。使用支持图片的模型。
 4. 点浮条或输入栏的纸飞机展开悬浮窗，自动开始连续语音。点减号收回浮条并停止听取。第一次需允许麦克风和语音识别。点输入框即可停止听取并打字。切换 Mac 应用后仍可用。安装包采用本地 ad hoc 签名，未经 Apple 公证。
@@ -62,12 +76,15 @@
 npm ci
 npm run bundle
 npx playwright install chromium
+node --test agent.test.mjs questions.test.mjs
 npm test
 node --test agent.test.mjs questions.test.mjs
 VOICE=1 node smoke.mjs
 SKYDIVE_TEST=1 node smoke.mjs
 VISION_TEST=1 node smoke.mjs
 ```
+
+已安装 Google Chrome 时，可省略安装 Chromium 的步骤，在测试前运行 `export CHROME_TEST=1`。
 
 构建脚本编译 Swift、生成应用图标并打包到 dist。测试使用临时 DSH 配置与模拟模型，覆盖独立会话、切离聊天页后的流式回答、设置入口、模拟听写、补充和停止、标注工具、指导标记、截图请求及取消。面板测试从自身视图渲染 panel-preview.png。实际麦克风、系统识别和窗口选择器需要本机授权后另行验证。
 
