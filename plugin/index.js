@@ -81,7 +81,7 @@ export function apply(ctx) {
         if (event.action === 'appDecision') {
           const pending = panel.pending
           if (panel.expanded && pending?.approval && pending.id === event.approvalId &&
-              (event.choice === 'session' || event.choice === 'deny')) pending.finish(event.choice)
+              ['session','deny','always'].includes(event.choice)) pending.finish(event.choice)
           return
         }
         if (event.action === 'answer') {

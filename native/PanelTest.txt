@@ -69,7 +69,8 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
             precondition(!skydive.speech.active && skydive.field.isHidden)
             precondition(skydive.questionLabel.stringValue.contains("Calculator"))
             precondition(!skydive.allowApp.isHidden && !skydive.denyApp.isHidden)
-            if skydive.allowApp.isEnabled {
+            precondition(!skydive.alwaysApp.isHidden && skydive.activity.stringValue.contains("等待授权"))
+            if skydive.alwaysApp.isEnabled {
                 if let file = CommandLine.arguments.last, file.hasSuffix(".png"),
                    let view = skydive.panel.contentView,
                    let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
@@ -77,7 +78,7 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
                     let path = URL(fileURLWithPath: file).deletingLastPathComponent().appendingPathComponent("approval-preview.png")
                     try? bitmap.representation(using: .png, properties: [:])?.write(to: path)
                 }
-                skydive.allowApp.performClick(nil)
+                skydive.alwaysApp.performClick(nil)
             }
             return
         }
@@ -96,6 +97,15 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         guard skydive.running && skydive.replyText.string.contains("已切换页面") else { return }
         precondition(!skydive.replyScroll.isHidden && skydive.panel.frame.height > 60)
         precondition(skydive.speech.active && skydive.continuous)
+        precondition(!skydive.cancel.isHidden && skydive.activity.stringValue.contains("运行中"))
+        precondition(skydive.expand.title.contains("运行中"))
+        if let file = CommandLine.arguments.last, file.hasSuffix(".png"),
+           let view = skydive.panel.contentView,
+           let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            let path = URL(fileURLWithPath: file).deletingLastPathComponent().appendingPathComponent("running-preview.png")
+            try? bitmap.representation(using: .png, properties: [:])?.write(to: path)
+        }
         skydive.speech.update("改为科学模式")
         skydive.speech.finalized()
     case 4:
@@ -104,11 +114,12 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         precondition(!skydive.speech.active && !skydive.continuous)
     case 5:
         guard !skydive.running else { return }
+        precondition(skydive.cancel.isHidden && skydive.activityTimer == nil)
         skydive.field.stringValue = "如何切换模式"
         skydive.observer.changed()
     case 6:
         guard skydive.running else { return }
-        skydive.cancelTurn()
+        skydive.cancel.performClick(nil)
     case 7:
         guard !skydive.running else { return }
         skydive.field.stringValue = ""

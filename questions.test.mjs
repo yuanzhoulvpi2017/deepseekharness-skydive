@@ -47,7 +47,7 @@ test('Only a matching floating task receives simple clarification, never approva
   assert.equal(await ask(request,next),'DSH')
 })
 
-test('app access requires an explicit session decision and respects cancellation', async () => {
+test('app access requires an explicit supported decision and respects cancellation', async () => {
   const events = {}, writes = []
   const agent = {id:'one'}
   const panel = {expanded:true, turn:{agent},socket:{writable:true,write:line => writes.push(JSON.parse(line))}}
@@ -63,6 +63,17 @@ test('app access requires an explicit session decision and respects cancellation
     assert.deepEqual(await response,{answers:[{id:q.id,selected:[label]}]})
     assert.deepEqual(writes.at(-1),{dismissApproval:id})
   }
+  const persistent = {...q,intent:{...intent,remember:{approve:'Always allow',reject:'Always deny'}}}
+  for (const question of [q,{...persistent,options:q.options.slice(0,2)}]) {
+    const unavailable = ask(undefined,question)
+    assert.equal(writes.at(-1).canRemember,false)
+    panel.pending.finish('always')
+    assert.equal(await unavailable,'DSH')
+  }
+  const remembered = ask(undefined,persistent)
+  assert.equal(writes.at(-1).canRemember,true)
+  panel.pending.finish('always')
+  assert.deepEqual(await remembered,{answers:[{id:q.id,selected:['Always allow']}]})
   const collapsed = ask()
   panel.pending.finish()
   assert.equal(await collapsed,'DSH')

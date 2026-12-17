@@ -75,7 +75,7 @@ async function waitForRequest(text) {
 async function run() {
   const cwd = join(dir, 'sample-repo');
   mkdirSync(cwd);
-  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.8.3.tgz')
+  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.8.4.tgz')
   if (process.env.SKYDIVE_TEST) {
     // Compile test actions into a disposable copy only. The shipped helper has no test channel.
     bundle = join(dir, 'plugin')
@@ -91,12 +91,12 @@ async function run() {
       .replace('      panel.armed = undefined', `      panel.armed = undefined
       if (!panel.testAsked) {
         panel.testAsked = true
-        const approve = 'Allow for this session', reject = 'Deny'
+        const approve = 'Allow for this session', reject = 'Deny', remember = {approve:'Always allow',reject:'Always deny'}
         const decision = await ctx.userQuestions.ask({agent, timeoutMs:10000, questions:[{
-          id:'cua-app-access',question:'Allow test access?',detail:'This session only',options:[{label:approve},{label:reject}],
-          intent:{kind:'approval',approve,reject,subject:{name:'Calculator'}}
+          id:'cua-app-access',question:'Allow test access?',detail:'Test app only',options:[approve,reject,remember.approve,remember.reject].map(label => ({label})),
+          intent:{kind:'approval',approve,reject,remember,subject:{name:'Calculator'}}
         }]})
-        if (decision.answers[0]?.selected[0] !== approve) throw Error('Bad test decision')
+        if (decision.answers[0]?.selected[0] !== remember.approve) throw Error('Bad test decision')
         const response = await ctx.userQuestions.ask({agent, questions:[{id:'mode',question:'需要哪种模式？',options:[{label:'标准模式'},{label:'科学模式'}]}]})
         if (response.answers[0]?.id !== 'mode' || response.answers[0]?.custom !== '标准模式') throw Error('Bad answer')
       }`))

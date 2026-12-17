@@ -34,10 +34,19 @@ final class Skydive: NSObject, NSApplicationDelegate {
     let dock = Panel(contentRect: NSRect(x: 0, y: 0, width: 172, height: 48),
                      styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     let expand = NSButton()
+    let dismiss = NSButton()
+    let cancel = NSButton()
+    let activity = NSTextField(labelWithString: "")
+    let spinner = NSProgressIndicator()
+    var activityTimer: Timer?
+    var startedAt = ProcessInfo.processInfo.systemUptime
+    var stopping = false
+    var busy: Bool { running || waiting || observer.active || approvalId != nil || questionId != nil }
     let ink = Ink()
     let field = CommandField()
     var approvalId: String?
     let allowApp = NSButton()
+    let alwaysApp = NSButton()
     let denyApp = NSButton()
     var questionId: String?
     let questionLabel = NSTextField(wrappingLabelWithString: "")
@@ -88,12 +97,27 @@ final class Skydive: NSObject, NSApplicationDelegate {
         questionLabel.textColor = SkydiveStyle.mint
         questionLabel.isHidden = true
         root.addSubview(questionLabel)
-        for button in [denyApp, allowApp] {
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isIndeterminate = true
+        spinner.isDisplayedWhenStopped = false
+        activity.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+        activity.textColor = SkydiveStyle.mint
+        cancel.title = ""
+        cancel.target = self
+        cancel.action = #selector(cancelTurn)
+        SkydiveStyle.style(cancel, symbol: "xmark", hint: "停止当前任务")
+        for view in [spinner, activity, cancel] {
+            view.isHidden = true
+            root.addSubview(view)
+        }
+        for button in [denyApp, allowApp, alwaysApp] {
             let allow = button === allowApp
-            button.title = allow ? "仅本会话允许" : "拒绝"
+            button.title = allow ? "仅本会话允许" : button === alwaysApp ? "始终允许" : "拒绝"
             button.target = self
             button.action = #selector(decideApp(_:))
-            button.frame = NSRect(x: allow ? 440 : 340, y: 13, width: allow ? 140 : 90, height: 34)
+            button.frame = NSRect(x: allow ? 440 : button === alwaysApp ? 310 : 210,
+                                  y: 13, width: allow ? 140 : button === alwaysApp ? 120 : 90, height: 34)
             button.isBordered = false
             button.wantsLayer = true
             button.layer?.cornerRadius = 12
@@ -198,10 +222,9 @@ final class Skydive: NSObject, NSApplicationDelegate {
         expand.layer?.backgroundColor = NSColor.clear.cgColor
         expand.frame = NSRect(x: 8, y: 5, width: 114, height: 38)
         surface.addSubview(expand)
-        let dismiss = NSButton()
         dismiss.title = ""
         dismiss.target = self
-        dismiss.action = #selector(quit)
+        dismiss.action = #selector(dismissDock)
         SkydiveStyle.style(dismiss, symbol: "xmark", hint: "关闭浮条")
         dismiss.frame = NSRect(x: 132, y: 9, width: 30, height: 30)
         surface.addSubview(dismiss)
@@ -303,7 +326,54 @@ final class Skydive: NSObject, NSApplicationDelegate {
         modeChanged()
     }
 
+    @objc func dismissDock() {
+        if busy { cancelTurn() } else { quit() }
+    }
+
+    func updateActivity() {
+        let elapsed = Int(ProcessInfo.processInfo.systemUptime - startedAt)
+        let phase: String
+        if stopping { phase = "正在停止" }
+        else if approvalId != nil { phase = "等待授权" }
+        else if questionId != nil { phase = "等待回复" }
+        else if waiting { phase = "正在提交" }
+        else if observer.active { phase = observer.guiding ? "看屏指导" : "正在观察" }
+        else { phase = "运行中" }
+        let clock = String(format: "%02d:%02d", elapsed / 60, elapsed % 60)
+        activity.stringValue = phase + "  ·  " + clock
+        expand.title = busy ? " " + phase + " " + clock : "  开始对话"
+    }
+
+    func refreshActivity() {
+        if busy && activityTimer == nil {
+            startedAt = ProcessInfo.processInfo.systemUptime
+            spinner.startAnimation(nil)
+            activityTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                self?.updateActivity()
+            }
+        } else if !busy {
+            stopping = false
+            activityTimer?.invalidate()
+            activityTimer = nil
+            spinner.stopAnimation(nil)
+        }
+        activity.isHidden = !busy
+        spinner.isHidden = !busy
+        cancel.isHidden = !busy
+        cancel.isEnabled = !stopping
+        dismiss.isEnabled = !stopping
+        dismiss.toolTip = busy ? "停止当前任务" : "关闭浮条"
+        dismiss.setAccessibilityLabel(dismiss.toolTip)
+        expand.imagePosition = busy ? .noImage : .imageLeading
+        expand.font = .monospacedDigitSystemFont(ofSize: busy ? 12 : 14, weight: .semibold)
+        expand.toolTip = busy ? "展开查看任务" : "开始对话，展开并开始语音"
+        expand.setAccessibilityLabel(expand.toolTip)
+        updateActivity()
+        layoutReply()
+    }
+
     func refresh(_ message: String) {
+        refreshActivity()
         field.isEditable = !waiting && !speech.active && !observer.active && approvalId == nil
         field.toolTip = message + " · 右键更多选项 · Esc 收起"
         if approvalId != nil { field.placeholderString = "等待 DSH 确认…" }
@@ -328,6 +398,12 @@ final class Skydive: NSObject, NSApplicationDelegate {
             replyScroll.frame.size.height = lines
             height = 76 + lines
         }
+        if busy {
+            height += 38
+            spinner.frame = NSRect(x: 21, y: height - 32, width: 16, height: 16)
+            activity.frame = NSRect(x: 45, y: height - 34, width: 480, height: 20)
+            cancel.frame = NSRect(x: 556, y: height - 39, width: 30, height: 30)
+        }
         var frame = panel.frame
         guard frame.height != height else { return }
         frame.size.height = height
@@ -337,9 +413,10 @@ final class Skydive: NSObject, NSApplicationDelegate {
 
     @objc func decideApp(_ button: NSButton) {
         guard let id = approvalId, !button.isHidden, button.isEnabled else { return }
-        allowApp.isEnabled = false
-        denyApp.isEnabled = false
-        emit(["action":"appDecision", "approvalId":id, "choice":button === allowApp ? "session" : "deny"])
+        guard !stopping else { return }
+        for option in [denyApp, allowApp, alwaysApp] { option.isEnabled = false }
+        let choice = button === allowApp ? "session" : button === alwaysApp ? "always" : "deny"
+        emit(["action":"appDecision", "approvalId":id, "choice":choice])
     }
 
     func receive(_ data: [String: Any]) {
@@ -359,9 +436,12 @@ final class Skydive: NSObject, NSApplicationDelegate {
                 questionLabel.frame = NSRect(x: 20, y: 57, width: 560, height: 44)
                 questionLabel.stringValue = "允许 Skydive 启动、读取、截屏并控制「" + name + "」吗？"
                 field.isHidden = true
-                for button in [denyApp, allowApp] {
+                let remember = data["canRemember"] as? Bool == true
+                denyApp.frame.origin.x = remember ? 210 : 340
+                alwaysApp.toolTip = "在当前 DSH 配置中保存，后续会话也可操作此应用"
+                for button in [denyApp, allowApp, alwaysApp] {
                     button.isEnabled = true
-                    button.isHidden = false
+                    button.isHidden = button === alwaysApp && !remember
                 }
             } else {
                 questionLabel.stringValue = "请前往 DSH「Skydive · 桌面助手」会话查看并处理授权请求。"
@@ -373,6 +453,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         }
         if let id = data["dismissApproval"] as? String, id == approvalId {
             approvalId = nil
+            alwaysApp.isHidden = true
             allowApp.isHidden = true
             denyApp.isHidden = true
             field.isHidden = false
@@ -419,6 +500,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         }
         if let state = data["running"] as? Bool, running != state {
             running = state
+            refreshActivity()
             if running { observer.stop() }
             if continuous && speech.active {
                 refresh(running ? "正在听取调整指令 · 停顿后自动发送" : "正在听 · 停顿后自动发送")
@@ -427,7 +509,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         if let ok = data["ok"] as? Bool {
             waiting = false
             if ok && data["clear"] as? Bool == true { field.stringValue = "" }
-            if !ok { continuous = false }
+            if !ok { continuous = false; stopping = false }
             if continuous && panel.isVisible && questionId == nil { listen() }
             else { refresh(data["message"] as? String ?? shortcut) }
         }
@@ -601,6 +683,8 @@ final class Skydive: NSObject, NSApplicationDelegate {
     }
 
     @objc func cancelTurn() {
+        guard !stopping else { return }
+        stopping = running || waiting
         endVoice()
         if !running && !waiting { return observer.stop() }
         observer.stop()

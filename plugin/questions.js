@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-// Only the known CUA session grant is supported. Never synthesize persistent grants.
+// Only present known CUA app decisions explicitly offered by the host.
 function applicationName(q) {
   const name = q.intent?.subject?.name
   if (q.id !== 'cua-app-access' || q.intent?.kind !== 'approval' || q.multiSelect ||
@@ -10,7 +10,7 @@ function applicationName(q) {
   return name
 }
 
-function requestAccess(panel, appName, signal) {
+function requestAccess(panel, appName, canRemember, signal) {
   const id = randomUUID()
   return new Promise(resolve => {
     const abort = () => finish()
@@ -23,7 +23,7 @@ function requestAccess(panel, appName, signal) {
     }
     panel.pending = {id, approval:true, finish}
     signal?.addEventListener('abort',abort,{once:true})
-    panel.socket.write(JSON.stringify({approvalId:id, appName}) + '\n')
+    panel.socket.write(JSON.stringify({approvalId:id, appName, canRemember}) + '\n')
   })
 }
 
@@ -54,10 +54,15 @@ export function installQuestions(ctx, current) {
     const [q] = questions
     const appName = applicationName(q)
     if (appName) {
-      const choice = await requestAccess(panel, appName, signal)
+      const canRemember = q.intent.remember?.approve === 'Always allow' &&
+        q.options.some(o => o.label === q.intent.remember.approve)
+      const choice = await requestAccess(panel, appName, canRemember, signal)
       signal?.throwIfAborted()
-      if (choice !== 'session' && choice !== 'deny') return next()
-      const label = choice === 'session' ? q.intent.approve : q.intent.reject
+      let label
+      if (choice === 'session') label = q.intent.approve
+      else if (choice === 'deny') label = q.intent.reject
+      else if (choice === 'always' && canRemember) label = q.intent.remember.approve
+      else return next()
       return {answers:[{id:q.id, selected:[label]}]}
     }
     // Other approvals stay with the host.
