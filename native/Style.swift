@@ -21,28 +21,6 @@ enum SkydiveStyle {
     }
 }
 
-final class VoiceMeter: NSView {
-    var samples = Array(repeating: CGFloat(0), count: 13)
-    func push(_ value: CGFloat) {
-        samples.removeFirst()
-        samples.append(min(1, value))
-        needsDisplay = true
-    }
-    func clear() {
-        samples = samples.map { _ in 0 }
-        needsDisplay = true
-    }
-    override func draw(_ dirtyRect: NSRect) {
-        SkydiveStyle.mint.setFill()
-        for (i, value) in samples.enumerated() {
-            let height = 3 + value * 17
-            let rect = NSRect(x: CGFloat(i * 5), y: bounds.midY - height / 2, width: 3, height: height)
-            NSBezierPath(roundedRect: rect, xRadius: 1.5, yRadius: 1.5).fill()
-        }
-    }
-}
-
-
 final class SkySurface: NSView {
     override var mouseDownCanMoveWindow: Bool { true }
     override func draw(_ dirtyRect: NSRect) {

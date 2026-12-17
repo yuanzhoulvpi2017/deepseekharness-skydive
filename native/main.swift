@@ -2,6 +2,20 @@ import AppKit
 import Carbon
 
 final class Panel: NSPanel {
+    var options: (() -> NSMenu)?
+    var escape: (() -> Void)?
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .rightMouseDown, let menu = options?(), let view = contentView {
+            NSMenu.popUpContextMenu(menu, with: event, for: view)
+            return
+        }
+        if event.type == .keyDown, event.keyCode == 53, let escape,
+           (firstResponder as? NSTextView)?.hasMarkedText() != true {
+            escape()
+            return
+        }
+        super.sendEvent(event)
+    }
     override var canBecomeKey: Bool { true }
 }
 
@@ -14,43 +28,36 @@ final class CommandField: NSTextField {
 }
 
 final class Skydive: NSObject, NSApplicationDelegate {
-    let panel = Panel(contentRect: NSRect(x: 0, y: 0, width: 600, height: 186),
+    let panel = Panel(contentRect: NSRect(x: 0, y: 0, width: 600, height: 60),
                       styleMask: [.borderless, .nonactivatingPanel],
                       backing: .buffered, defer: false)
     let dock = Panel(contentRect: NSRect(x: 0, y: 0, width: 202, height: 48),
                      styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     let expand = NSButton()
     let ink = Ink()
-    let meter = VoiceMeter(frame: NSRect(x: 443, y: 144, width: 66, height: 24))
     let field = CommandField()
-    let label = NSTextField(labelWithString: "")
+    var approvalId: String?
     var questionId: String?
     let questionLabel = NSTextField(wrappingLabelWithString: "")
     let replyScroll = NSScrollView()
     let replyText = NSTextView(frame: NSRect(x: 0, y: 0, width: 556, height: 100))
-    let replyTitle = NSTextField(labelWithString: "")
-    let mic = NSButton()
-    let live = NSButton()
-    let guide = NSButton()
     let guidance = Guidance()
     var guideId: String?
     var guideCount = 0
     var continuous = false
     var silence: Timer?
     var voiceKey: EventHotKeyRef?
-    let modes = NSSegmentedControl(labels: ["自动", "只问答", "指路"], trackingMode: .selectOne, target: nil, action: nil)
-    let fresh = NSButton()
+    var mode = 0
+    var canSwitch: Bool { questionId == nil && approvalId == nil && !running && !waiting && !observer.active }
+    var canGuide: Bool { observer.guiding || (canSwitch && !speech.active) }
     var taskAction: String {
         if running { return "steer" }
-        switch modes.selectedSegment {
+        switch mode {
         case 1: return "ask"
         case 2: return "observe"
         default: return "execute"
         }
     }
-    let send = NSButton()
-    let watch = NSButton()
-    let stop = NSButton()
     let speech = Dictation()
     let observer = Watch()
     var hotkey: EventHotKeyRef?
@@ -71,7 +78,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.appearance = NSAppearance(named: .darkAqua)
-        let root = SkySurface(frame: NSRect(x: 0, y: 0, width: 600, height: 186))
+        let root = SkySurface(frame: NSRect(x: 0, y: 0, width: 600, height: 60))
         panel.hasShadow = true
         panel.title = "dsh-skydive"
         panel.contentView = root
@@ -82,7 +89,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         replyScroll.drawsBackground = false
         replyScroll.hasVerticalScroller = true
         replyScroll.autohidesScrollers = true
-        replyScroll.frame = NSRect(x: 16, y: 183, width: 568, height: 100)
+        replyScroll.frame = NSRect(x: 16, y: 63, width: 568, height: 100)
         replyText.drawsBackground = false
         replyText.isEditable = false
         replyText.isSelectable = true
@@ -92,31 +99,12 @@ final class Skydive: NSObject, NSApplicationDelegate {
         replyText.font = .systemFont(ofSize: 14)
         replyText.textColor = .white
         replyScroll.documentView = replyText
-        replyTitle.frame = NSRect(x: 19, y: 288, width: 550, height: 20)
-        replyTitle.font = .systemFont(ofSize: 12, weight: .semibold)
-        replyTitle.textColor = SkydiveStyle.mint
-        replyTitle.isHidden = true
         replyScroll.isHidden = true
-        root.addSubview(replyTitle)
         root.addSubview(replyScroll)
-        let logo = NSImageView(frame: NSRect(x: 16, y: 139, width: 34, height: 34))
-        logo.image = NSImage(named: "dsh-skydive")
-        logo.wantsLayer = true
-        logo.layer?.cornerRadius = 9
-        logo.layer?.masksToBounds = true
-        let title = NSTextField(labelWithString: "dsh-skydive")
-        title.font = .systemFont(ofSize: 15, weight: .bold)
-        title.frame = NSRect(x: 58, y: 145, width: 98, height: 22)
-        label.frame = NSRect(x: 162, y: 146, width: 274, height: 19)
-        label.font = .systemFont(ofSize: 12)
-        label.textColor = SkydiveStyle.secondary
-        label.lineBreakMode = .byTruncatingTail
-        field.frame = NSRect(x: 29, y: 93, width: 542, height: 28)
-        let entry = NSView(frame: NSRect(x: 16, y: 84, width: 568, height: 48))
-        entry.wantsLayer = true
-        entry.layer?.cornerRadius = 16
-        entry.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.075).cgColor
-        root.addSubview(entry)
+        field.frame = NSRect(x: 20, y: 15, width: 560, height: 28)
+        field.setAccessibilityLabel("Skydive 指令")
+        panel.options = { [unowned self] in self.optionsMenu() }
+        panel.escape = { [unowned self] in self.collapse() }
         field.isBezeled = false
         field.drawsBackground = false
         field.controlSize = .large
@@ -129,53 +117,14 @@ final class Skydive: NSObject, NSApplicationDelegate {
         field.target = self
         field.action = #selector(submit)
         field.focusRingType = .none
-        let note = NSTextField(labelWithString: "⌃⌥V  语音      ⌃⌥.  停止      ↵  发送")
-        note.font = .systemFont(ofSize: 11)
-        note.textColor = SkydiveStyle.secondary
-        note.frame = NSRect(x: 359, y: 10, width: 225, height: 18)
-        for view in [logo, title, label, meter, field, note] { root.addSubview(view) }
-        func control(_ button: NSButton, _ text: String, _ symbol: String, _ hint: String,
-                     _ action: Selector, _ x: Int, _ width: Int) {
-            button.title = text
-            button.frame = NSRect(x: x, y: 41, width: width, height: 34)
-            button.target = self
-            button.action = action
-            SkydiveStyle.style(button, symbol: symbol, hint: hint)
-            root.addSubview(button)
-        }
-        control(mic, "听写", "mic", "听写后手动确认", #selector(dictate), 16, 80)
-        control(live, "连续语音", "waveform", "连续语音 · 停顿后发送", #selector(toggleLive), 102, 112)
-        control(guide, "看屏指导", "viewfinder", "选择窗口并查看指引", #selector(showGuide), 220, 100)
-        control(watch, "", "eye", "画面变化后复查一次", #selector(observe), 326, 38)
-        control(NSButton(), "标注", "pencil.tip", "在桌面画线和标注", #selector(drawOnScreen), 370, 72)
-        control(stop, "", "stop.fill", "停止本轮", #selector(cancelTurn), 448, 38)
-        control(send, "执行", "arrow.up", "提交当前任务", #selector(submit), 492, 92)
-        modes.selectedSegment = 0
-        modes.target = self
-        modes.action = #selector(modeChanged)
-        modes.frame = NSRect(x: 16, y: 6, width: 208, height: 28)
-        modes.toolTip = "自动执行、只用对话回答，或通过 DSH 观察窗口并指路"
-        root.addSubview(modes)
-        control(fresh, "新会话", "plus", "下次发送时开始独立会话，保留草稿和 DSH 历史", #selector(newSession), 232, 96)
-        fresh.frame = NSRect(x: 232, y: 7, width: 96, height: 26)
-        let fold = NSButton()
-        control(fold, "", "minus", "收起并停止听取", #selector(collapse), 518, 30)
-        fold.frame = NSRect(x: 518, y: 141, width: 30, height: 30)
-        let close = NSButton()
-        control(close, "", "xmark", "关闭悬浮窗", #selector(quit), 554, 30)
-        close.frame = NSRect(x: 554, y: 141, width: 30, height: 30)
-        send.layer?.backgroundColor = SkydiveStyle.mint.cgColor
-        send.contentTintColor = SkydiveStyle.background
-        stop.contentTintColor = .systemPink
+        root.addSubview(field)
         speech.started = {
             self.refresh(self.continuous ? "正在听 · 停顿后自动发送" : "本机听写 · 结束后请核对文字")
             self.emit(["action": "listening"])
         }
-        speech.level = { value in self.meter.push(value) }
         speech.update = { self.transcript($0) }
         speech.finalized = { if self.continuous { self.finishPhrase() } }
         speech.ended = { message in
-            self.meter.clear()
             self.silence?.invalidate()
             if self.continuous && !self.waiting { self.continuous = false }
             self.refresh(message)
@@ -268,7 +217,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         }
         emit(["action": "expanded"])
         panel.makeKeyAndOrderFront(nil)
-        if questionId == nil && text.isEmpty && !waiting && !observer.active && !speech.active {
+        if questionId == nil && approvalId == nil && text.isEmpty && !waiting && !observer.active && !speech.active {
             continuous = true
             listen()
         } else if field.isEditable {
@@ -303,39 +252,63 @@ final class Skydive: NSObject, NSApplicationDelegate {
         }
     }
 
+    func optionsMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        @discardableResult func add(_ title: String, _ action: Selector, _ enabled: Bool = true) -> NSMenuItem {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.isEnabled = enabled
+            return item
+        }
+        for (index, title) in ["自动", "只问答", "指路"].enumerated() {
+            let item = add(title, #selector(selectMode(_:)), canSwitch)
+            item.tag = index
+            item.state = mode == index ? .on : .off
+        }
+        add("新会话", #selector(newSession), canSwitch)
+        menu.addItem(.separator())
+        add(continuous ? "关闭语音" : "连续语音", #selector(toggleLive), continuous || (!speech.active && !waiting && questionId == nil && approvalId == nil && !observer.active))
+        add(speech.active ? "结束听写" : "听写", #selector(dictate), !continuous && !waiting && !observer.active && approvalId == nil)
+        add(observer.guiding ? "结束指导" : "看屏指导", #selector(showGuide), canGuide)
+        add(observer.active ? "取消观察" : "变化后复查", #selector(observe), !observer.guiding && (observer.active || (canSwitch && !speech.active)))
+        add("标注", #selector(drawOnScreen))
+        add("停止本轮", #selector(cancelTurn), running || waiting || speech.active || observer.active)
+        menu.addItem(.separator())
+        add("收起", #selector(collapse))
+        add("关闭", #selector(quit))
+        return menu
+    }
+
+    @objc func selectMode(_ item: NSMenuItem) {
+        guard canSwitch else { return }
+        mode = item.tag
+        modeChanged()
+    }
+
     func refresh(_ message: String) {
-        label.stringValue = questionId != nil && !speech.active ? "听写或打字后点回复 · 收起转到 DSH" : message
-        label.toolTip = message
-        live.title = continuous ? "关闭语音" : "连续语音"
-        live.contentTintColor = continuous ? SkydiveStyle.mint : .white
-        live.isEnabled = questionId == nil && (continuous || (!observer.active && !waiting && !speech.active))
-        guide.title = observer.guiding ? "结束指导" : "看屏指导"
-        guide.isEnabled = questionId == nil && (observer.guiding || (!observer.active && !waiting && !speech.active && !running))
-        mic.title = speech.active && !continuous ? "结束" : "听写"
-        watch.contentTintColor = observer.active ? SkydiveStyle.mint : .white
-        watch.toolTip = observer.active ? "取消观察" : "变化后复查一次"
-        field.isEditable = !waiting && !speech.active && !observer.active
-        modes.isEnabled = questionId == nil && !running && !waiting && !observer.active
-        fresh.isEnabled = modes.isEnabled
-        send.title = questionId != nil ? "回复" : running ? "补充指令" : taskAction == "ask" ? "提问" : taskAction == "observe" ? "指路" : "执行"
-        send.isEnabled = field.isEditable
-        watch.isEnabled = questionId == nil && !running && !waiting && !speech.active && !observer.guiding
-        mic.isEnabled = !waiting && !observer.active && !continuous
-        stop.isEnabled = running || continuous || observer.active || waiting || speech.active
+        field.isEditable = !waiting && !speech.active && !observer.active && approvalId == nil
+        field.toolTip = message + " · 右键更多选项 · Esc 收起"
+        if approvalId != nil { field.placeholderString = "等待 DSH 确认…" }
+        else if questionId != nil { field.placeholderString = "输入回答，按回车回复…" }
+        else if waiting || observer.active { field.placeholderString = message }
+        else if speech.active { field.placeholderString = running ? "正在听，补充指令…" : "正在听，说出任务或点这里打字…" }
+        else if running { field.placeholderString = "正在执行，输入补充指令…" }
+        else if message.contains("失败") || message.contains("请") || message.contains("不可用") { field.placeholderString = message }
+        else { field.placeholderString = ["输入任务，按回车发送…", "只问答 · 输入问题…", "指路 · 输入目标窗口和问题…"][mode] }
     }
 
     func layoutReply() {
-        let visible = questionId == nil && !replyText.string.isEmpty
+        let notice = questionId != nil || approvalId != nil
+        let visible = !notice && !replyText.string.isEmpty
         replyScroll.isHidden = !visible
-        replyTitle.isHidden = !visible
-        var height: CGFloat = questionId != nil ? 256 : 186
+        var height: CGFloat = notice ? 126 : 60
         if visible {
             let measured = replyText.attributedString().boundingRect(
                 with: NSSize(width: 540, height: 130), options: [.usesLineFragmentOrigin, .usesFontLeading])
             let lines = min(116, max(28, ceil(measured.height) + 8))
             replyScroll.frame.size.height = lines
-            replyTitle.frame.origin.y = 188 + lines
-            height = 220 + lines
+            height = 76 + lines
         }
         var frame = panel.frame
         guard frame.height != height else { return }
@@ -346,7 +319,6 @@ final class Skydive: NSObject, NSApplicationDelegate {
 
     func receive(_ data: [String: Any]) {
         if let reply = data["reply"] as? String {
-            replyTitle.stringValue = data["running"] as? Bool == true ? "Skydive  ·  正在回答" : "Skydive  ·  独立会话"
             if replyText.string != reply {
                 let follow = replyText.string.isEmpty || replyScroll.contentView.bounds.maxY >= replyText.bounds.height - 10
                 replyText.string = reply
@@ -354,11 +326,28 @@ final class Skydive: NSObject, NSApplicationDelegate {
                 if follow { replyText.scrollToEndOfDocument(nil) }
             }
         }
+        if let id = data["approvalId"] as? String {
+            endVoice()
+            approvalId = id
+            questionLabel.frame = NSRect(x: 20, y: 59, width: 560, height: 60)
+            questionLabel.stringValue = "等待授权 · 请前往 DSH「Skydive · 桌面助手」会话确认，超时将取消请求。"
+            questionLabel.isHidden = false
+            layoutReply()
+            refresh("")
+            return
+        }
+        if let id = data["dismissApproval"] as? String, id == approvalId {
+            approvalId = nil
+            questionLabel.isHidden = true
+            layoutReply()
+            refresh("")
+            return
+        }
         if let id = data["questionId"] as? String, let question = data["question"] as? String, panel.isVisible {
             endVoice()
             questionId = id
             questionLabel.stringValue = question
-            questionLabel.frame = NSRect(x: 20, y: 184, width: 560, height: 64)
+            questionLabel.frame = NSRect(x: 20, y: 59, width: 560, height: 64)
             questionLabel.isHidden = false
             layoutReply()
             field.placeholderString = "输入回答，或点听写后核对…"
@@ -436,7 +425,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
 
     @objc func toggleLive() {
         if continuous { return endVoice() }
-        guard live.isEnabled else { return }
+        guard questionId == nil && approvalId == nil && !waiting && !observer.active && !speech.active else { return }
         guard text.isEmpty else { return refresh("输入框中有草稿，请先发送或清空") }
         continuous = true
         listen()
@@ -468,13 +457,13 @@ final class Skydive: NSObject, NSApplicationDelegate {
         let switches = ["自动模式": 0, "问答模式": 1, "指路模式": 2]
         if command == "新会话" || switches[command] != nil {
             field.stringValue = ""
-            guard modes.isEnabled else {
+            guard canSwitch else {
                 endVoice()
                 return refresh("请先结束当前任务")
             }
             if let index = switches[command] {
                 endVoice()
-                modes.selectedSegment = index
+                mode = index
                 modeChanged()
                 continuous = true
                 DispatchQueue.main.async {
@@ -495,7 +484,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         if command.hasPrefix("看屏指导") {
             endVoice()
             field.stringValue = String(command.dropFirst(4)).trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
-            if guide.isEnabled { showGuide() }
+            if canGuide { showGuide() }
             else { refresh("请等待本轮结束后再开始指导") }
             return
         }
@@ -515,7 +504,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         alert.informativeText = "所选窗口的截图会存入 DSH 附件并发送给 DeepSeek 账号的 Flash 模型。最多 2 分钟、12 张。"
         alert.addButton(withTitle: "选择窗口")
         alert.addButton(withTitle: "取消")
-        guard alert.runModal() == .alertFirstButtonReturn, guide.isEnabled else { return }
+        guard alert.runModal() == .alertFirstButtonReturn, canGuide else { return }
         guideCount = 0
         observer.pick(guide: true)
         refresh("请选择要指导的窗口")
@@ -531,11 +520,11 @@ final class Skydive: NSObject, NSApplicationDelegate {
     }
 
     @objc func modeChanged() {
-        refresh(["自动判断是否需要操作电脑", "只用对话回答 · 提示模型不使用工具", "请说明目标窗口和问题 · 提示模型只读观察"][modes.selectedSegment])
+        refresh(["自动判断是否需要操作电脑", "只用对话回答 · 提示模型不使用工具", "请说明目标窗口和问题 · 提示模型只读观察"][mode])
     }
 
     @objc func newSession() {
-        guard fresh.isEnabled else { return }
+        guard canSwitch else { return }
         waiting = true
         silence?.invalidate()
         speech.stop()
@@ -554,10 +543,10 @@ final class Skydive: NSObject, NSApplicationDelegate {
 
     var text: String { field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
     @objc func submit() {
-        guard send.isEnabled else { return }
+        guard field.isEditable else { return }
         if let id = questionId {
             guard !text.isEmpty, text.count <= 4000 else { return }
-            send.isEnabled = false
+            field.isEditable = false
             emit(["action":"answer", "questionId":id, "text":text])
             return
         }

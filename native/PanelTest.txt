@@ -24,6 +24,9 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         skydive.expand.performClick(nil)
         skydive.speech.started()
         precondition(skydive.panel.isVisible && !skydive.dock.isVisible)
+        precondition(skydive.panel.frame.height == 60)
+        precondition(skydive.panel.contentView!.subviews.filter { !$0.isHidden }.count == 1)
+        precondition(skydive.optionsMenu().item(withTitle: "新会话") != nil)
         let canvas = InkCanvas(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
         for pen in Pen.allCases {
             canvas.pen = pen
@@ -56,17 +59,17 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         guard skydive.questionId != nil else { return }
         precondition(skydive.questionLabel.stringValue == "需要哪种模式？ · 标准模式 / 科学模式")
         precondition(!skydive.speech.active && !skydive.continuous)
-        skydive.mic.performClick(nil)
+        skydive.dictate()
         skydive.speech.update("标准模式")
-        skydive.mic.performClick(nil)
-        precondition(skydive.send.title == "回复")
+        skydive.dictate()
+        precondition(skydive.field.isEditable)
         skydive.submit()
     case 2:
         guard skydive.questionId == nil && skydive.field.stringValue.isEmpty else { return }
-        skydive.live.performClick(nil)
+        skydive.toggleLive()
     case 3:
         guard skydive.running && skydive.replyText.string.contains("已切换页面") else { return }
-        precondition(!skydive.replyScroll.isHidden && skydive.panel.frame.height > 186)
+        precondition(!skydive.replyScroll.isHidden && skydive.panel.frame.height > 60)
         precondition(skydive.speech.active && skydive.continuous)
         skydive.speech.update("改为科学模式")
         skydive.speech.finalized()
@@ -80,11 +83,11 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         skydive.observer.changed()
     case 6:
         guard skydive.running else { return }
-        skydive.stop.performClick(nil)
+        skydive.cancelTurn()
     case 7:
         guard !skydive.running else { return }
         skydive.field.stringValue = ""
-        skydive.live.performClick(nil)
+        skydive.toggleLive()
         precondition(skydive.speech.active)
         skydive.speech.update("画箭头")
         skydive.speech.finalized()
@@ -115,10 +118,10 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         precondition(skydive.guidance.marked)
         skydive.guidance.hide()
         skydive.field.stringValue = "介绍一下科学模式"
-        skydive.fresh.performClick(nil)
+        skydive.newSession()
     case 13:
         precondition(skydive.replyText.string.isEmpty && skydive.field.stringValue == "介绍一下科学模式")
-        precondition(skydive.send.title == "提问")
+        precondition(skydive.taskAction == "ask")
         skydive.submit()
     case 14:
         guard !skydive.running && skydive.replyText.string.contains("三角函数") else { return }
@@ -129,6 +132,10 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
             view.cacheDisplay(in: view.bounds, to: bitmap)
             try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
         }
+        skydive.receive(["approvalId":"test"])
+        precondition(!skydive.field.isEditable && !skydive.questionLabel.isHidden)
+        skydive.receive(["dismissApproval":"test"])
+        precondition(skydive.field.isEditable && skydive.questionLabel.isHidden)
         skydive.quit()
     default: return
     }

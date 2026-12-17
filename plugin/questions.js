@@ -23,9 +23,18 @@ export function installQuestions(ctx, current) {
   ctx.on('user-questions/request', async ({agent, questions, signal, wait}, next) => {
     const panel = current()
     if (!agent || panel?.turn?.agent !== agent || !panel.expanded || panel.pending ||
-        !panel.socket?.writable || questions.length !== 1 || wait?.timed || signal?.aborted) return next()
+        !panel.socket?.writable || questions.length !== 1 || signal?.aborted) return next()
     const [q] = questions
-    if (q.intent || q.multiSelect) return next()
+    // DSH owns the decision, timeout and consent UI. Never accept a spoken answer here.
+    if (q.intent?.kind === 'approval') {
+      const id = randomUUID()
+      panel.socket.write(JSON.stringify({approvalId:id}) + '\n')
+      try { return await next() }
+      finally {
+        if (panel.socket.writable) panel.socket.write(JSON.stringify({dismissApproval:id}) + '\n')
+      }
+    }
+    if (wait?.timed || q.intent || q.multiSelect) return next()
     const choices = q.options?.map(o => o.description ? o.label + '（' + o.description + '）' : o.label)
     const text = [q.header, q.question, q.detail, choices?.join(' / ')].filter(Boolean).join(' · ')
     if (!text || text.length > 110 || /[\r\n]/.test(text)) return next()
