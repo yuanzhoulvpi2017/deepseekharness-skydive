@@ -89,7 +89,7 @@ async function waitForRequest(text) {
 async function run() {
   const cwd = join(dir, 'sample-repo');
   mkdirSync(cwd);
-  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.9.2.tgz')
+  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.9.3.tgz')
   if (process.env.SKYDIVE_TEST) {
     // Compile test actions into a disposable copy only. The shipped helper has no test channel.
     bundle = join(dir, 'plugin')
@@ -110,6 +110,11 @@ async function run() {
           intent:{kind:'approval',approve,reject,remember,subject:{name:'Calculator'}}
         }]})
         if (decision.answers[0]?.selected[0] !== remember.approve) throw Error('Bad test decision')
+        const input = await ctx.userQuestions.ask({agent, timeoutMs:10000, questions:[{
+          id:'cua-system-input',detail:'Test session only',question:'Allow the agent to directly control your keyboard and mouse?',
+          options:[{label:approve},{label:reject}],intent:{kind:'approval',approve,reject}
+        }]})
+        if (input.answers[0]?.selected[0] !== reject) throw Error('Bad system input decision')
         const response = await ctx.userQuestions.ask({agent, questions:[{id:'mode',question:'需要哪种模式？',options:[{label:'标准模式'},{label:'科学模式'}]}]})
         if (response.answers[0]?.id !== 'mode' || response.answers[0]?.selected[0] !== '标准模式') throw Error('Bad answer')
       }`))

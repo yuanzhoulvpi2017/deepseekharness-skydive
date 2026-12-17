@@ -555,11 +555,15 @@ final class Skydive: NSObject, NSApplicationDelegate {
             pauseForPrompt()
             approvalId = id
             questionLabel.frame = NSRect(x: 20, y: 59, width: 560, height: 60)
-            if let name = data["appName"] as? String {
+            let systemInput = data["systemInput"] as? Bool == true
+            if systemInput || data["appName"] is String {
+                let name = data["appName"] as? String ?? ""
                 questionLabel.frame = NSRect(x: 20, y: 57, width: 560, height: 44)
-                questionLabel.stringValue = "允许 Skydive 启动、读取、截屏并控制「" + name + "」吗？"
+                questionLabel.stringValue = systemInput
+                    ? "允许 Skydive 直接控制键盘和鼠标吗？可能打断你的操作。\n仅本次会话有效，关闭会话或重启 DSH 后失效。"
+                    : "允许 Skydive 启动、读取、截屏并控制「" + name + "」吗？"
                 field.isHidden = true
-                let remember = data["canRemember"] as? Bool == true
+                let remember = !systemInput && data["canRemember"] as? Bool == true
                 denyApp.frame.origin.x = remember ? 210 : 340
                 alwaysApp.toolTip = "在当前 DSH 配置中保存，后续会话也可操作此应用"
                 for button in [denyApp, allowApp, alwaysApp] {

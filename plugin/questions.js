@@ -10,7 +10,16 @@ function applicationName(q) {
   return name
 }
 
-function requestAccess(panel, appName, canRemember, signal) {
+function isSystemInput(q) {
+  return q.id === 'cua-system-input' && q.intent?.kind === 'approval' &&
+    q.question === 'Allow the agent to directly control your keyboard and mouse?' &&
+    !q.multiSelect && !q.intent.remember && !q.intent.subject &&
+    q.intent.approve === 'Allow for this session' && q.intent.reject === 'Deny' &&
+    q.options?.length === 2 && [q.intent.approve,q.intent.reject].every(label =>
+      q.options.some(o => o.label === label))
+}
+
+function requestAccess(panel, prompt, signal) {
   const id = randomUUID()
   return new Promise(resolve => {
     const abort = () => finish()
@@ -23,7 +32,7 @@ function requestAccess(panel, appName, canRemember, signal) {
     }
     panel.pending = {id, approval:true, finish}
     signal?.addEventListener('abort',abort,{once:true})
-    panel.socket.write(JSON.stringify({approvalId:id, appName, canRemember}) + '\n')
+    panel.socket.write(JSON.stringify({approvalId:id, ...prompt}) + '\n')
   })
 }
 
@@ -65,10 +74,11 @@ export function installQuestions(ctx, current) {
         !panel.socket?.writable || questions.length !== 1 || signal?.aborted) return next()
     const [q] = questions
     const appName = applicationName(q)
-    if (appName) {
-      const canRemember = q.intent.remember?.approve === 'Always allow' &&
+    const systemInput = isSystemInput(q)
+    if (appName || systemInput) {
+      const canRemember = !systemInput && q.intent.remember?.approve === 'Always allow' &&
         q.options.some(o => o.label === q.intent.remember.approve)
-      const choice = await requestAccess(panel, appName, canRemember, signal)
+      const choice = await requestAccess(panel, systemInput ? {systemInput:true} : {appName, canRemember}, signal)
       signal?.throwIfAborted()
       let label
       if (choice === 'session') label = q.intent.approve

@@ -63,6 +63,16 @@ test('app access requires an explicit supported decision and respects cancellati
     assert.deepEqual(await response,{answers:[{id:q.id,selected:[label]}]})
     assert.deepEqual(writes.at(-1),{dismissApproval:id})
   }
+  const input = {id:'cua-system-input',question:'Allow the agent to directly control your keyboard and mouse?',
+    options:q.options.slice(0,2),intent:{kind:'approval',approve:intent.approve,reject:intent.reject}}
+  for (const choice of ['session','deny','always']) {
+    const result = ask(undefined,input)
+    assert.deepEqual(writes.at(-1),{approvalId:panel.pending.id,systemInput:true})
+    panel.pending.finish(choice)
+    assert.deepEqual(await result,choice === 'always' ? 'DSH' : {answers:[
+      {id:input.id,selected:[choice === 'deny' ? intent.reject : intent.approve]}]})
+  }
+  assert.equal(await ask(undefined,{...input,question:'Other permission'}),'DSH')
   const persistent = {...q,intent:{...intent,remember:{approve:'Always allow',reject:'Always deny'}}}
   for (const question of [q,{...persistent,options:q.options.slice(0,2)}]) {
     const unavailable = ask(undefined,question)

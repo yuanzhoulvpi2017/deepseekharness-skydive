@@ -88,6 +88,11 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
     case 1:
         if skydive.approvalId != nil {
             precondition(!skydive.speech.active && skydive.field.isHidden)
+            if skydive.questionLabel.stringValue.contains("键盘和鼠标") {
+                precondition(skydive.alwaysApp.isHidden && !skydive.allowApp.isHidden && !skydive.denyApp.isHidden)
+                if skydive.denyApp.isEnabled { skydive.denyApp.performClick(nil) }
+                return
+            }
             precondition(skydive.questionLabel.stringValue.contains("Calculator"))
             precondition(!skydive.allowApp.isHidden && !skydive.denyApp.isHidden)
             precondition(!skydive.alwaysApp.isHidden && skydive.activity.stringValue.contains("等待授权"))
