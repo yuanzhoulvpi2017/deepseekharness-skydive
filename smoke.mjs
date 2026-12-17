@@ -46,7 +46,7 @@ async function waitForRequest(text) {
 async function run() {
   const cwd = join(dir, 'sample-repo');
   mkdirSync(cwd);
-  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.5.0.tgz')
+  let bundle = resolve('dist/yuanzhoulvpi2017-dsh-skydive-0.5.1.tgz')
   if (process.env.SKYDIVE_TEST) {
     // Compile test actions into a disposable copy only. The shipped helper has no test channel.
     bundle = join(dir, 'plugin')
@@ -54,7 +54,17 @@ async function run() {
     const main = join(dir, 'main.swift')
     const host = join(bundle, 'index.js')
     const preview = JSON.stringify(resolve('panel-preview.png'))
-    writeFileSync(host, readFileSync(host, 'utf8').replace("'--skydive-channel', path]", "'--skydive-channel', path, " + preview + "]"))
+    writeFileSync(host, readFileSync(host, 'utf8').replace("'attachments'", "'attachments','userQuestions'").replace("'--skydive-channel', path]", "'--skydive-channel', path, " + preview + "]"))
+    // Exercise the installed DSH question waterfall without a real model or account.
+    const questions = join(bundle, 'questions.js')
+    writeFileSync(questions, readFileSync(questions,'utf8')
+      .replace("ctx.on('agent/pre-step', (", "ctx.on('agent/pre-step', async (")
+      .replace('      panel.armed = undefined', `      panel.armed = undefined
+      if (!panel.testAsked) {
+        panel.testAsked = true
+        const response = await ctx.userQuestions.ask({agent, questions:[{id:'mode',question:'需要哪种模式？',options:[{label:'标准模式'},{label:'科学模式'}]}]})
+        if (response.answers[0]?.id !== 'mode' || response.answers[0]?.custom !== '标准模式') throw Error('Bad answer')
+      }`))
     const actions = readFileSync('native/PanelTest.txt', 'utf8')
     writeFileSync(main, readFileSync('native/main.swift', 'utf8').replace('app.run()', actions + '\napp.run()'))
     const app = join(bundle, 'dsh-skydive.app')
@@ -139,7 +149,7 @@ async function run() {
     await button('打开悬浮窗').waitFor()
     assert(!await launcher.getAttribute('title').then(value => value.includes('意外退出')))
     assert.deepEqual(errors, [])
-    console.log('Auto-listen, hide, resume, draft, typing, steer and stop passed')
+    console.log('Inline DSH question and reply, auto-listen, hide, resume, draft, typing, steer and stop passed')
     return
   }
   await launcher.click({button:'right'})

@@ -24,6 +24,8 @@ final class Skydive: NSObject, NSApplicationDelegate {
     let meter = VoiceMeter(frame: NSRect(x: 443, y: 144, width: 66, height: 24))
     let field = CommandField()
     let label = NSTextField(labelWithString: "")
+    var questionId: String?
+    let questionLabel = NSTextField(wrappingLabelWithString: "")
     let mic = NSButton()
     let live = NSButton()
     let guide = NSButton()
@@ -60,6 +62,10 @@ final class Skydive: NSObject, NSApplicationDelegate {
         panel.hasShadow = true
         panel.title = "dsh-skydive"
         panel.contentView = root
+        questionLabel.font = .systemFont(ofSize: 14, weight: .medium)
+        questionLabel.textColor = SkydiveStyle.mint
+        questionLabel.isHidden = true
+        root.addSubview(questionLabel)
         let logo = NSImageView(frame: NSRect(x: 16, y: 139, width: 34, height: 34))
         logo.image = NSImage(named: "dsh-skydive")
         logo.wantsLayer = true
@@ -221,7 +227,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         }
         emit(["action": "expanded"])
         panel.makeKeyAndOrderFront(nil)
-        if text.isEmpty && !waiting && !observer.active && !speech.active {
+        if questionId == nil && text.isEmpty && !waiting && !observer.active && !speech.active {
             continuous = true
             listen()
         } else if field.isEditable {
@@ -257,25 +263,52 @@ final class Skydive: NSObject, NSApplicationDelegate {
     }
 
     func refresh(_ message: String) {
-        label.stringValue = message
+        label.stringValue = questionId != nil && !speech.active ? "听写或打字后点回复 · 收起转到 DSH" : message
         label.toolTip = message
         live.title = continuous ? "关闭语音" : "连续语音"
         live.contentTintColor = continuous ? SkydiveStyle.mint : .white
-        live.isEnabled = continuous || (!observer.active && !waiting && !speech.active)
+        live.isEnabled = questionId == nil && (continuous || (!observer.active && !waiting && !speech.active))
         guide.title = observer.guiding ? "结束指导" : "看屏指导"
-        guide.isEnabled = observer.guiding || (!observer.active && !waiting && !speech.active && !running)
+        guide.isEnabled = questionId == nil && (observer.guiding || (!observer.active && !waiting && !speech.active && !running))
         mic.title = speech.active && !continuous ? "结束" : "听写"
         watch.contentTintColor = observer.active ? SkydiveStyle.mint : .white
         watch.toolTip = observer.active ? "取消观察" : "变化后复查一次"
         field.isEditable = !waiting && !speech.active && !observer.active
-        send.title = running ? "补充指令" : "执行"
+        send.title = questionId != nil ? "回复" : running ? "补充指令" : "执行"
         send.isEnabled = field.isEditable
-        watch.isEnabled = !running && !waiting && !speech.active && !observer.guiding
+        watch.isEnabled = questionId == nil && !running && !waiting && !speech.active && !observer.guiding
         mic.isEnabled = !waiting && !observer.active && !continuous
         stop.isEnabled = running || continuous || observer.active || waiting || speech.active
     }
 
     func receive(_ data: [String: Any]) {
+        if let id = data["questionId"] as? String, let question = data["question"] as? String, panel.isVisible {
+            endVoice()
+            questionId = id
+            questionLabel.stringValue = question
+            questionLabel.frame = NSRect(x: 20, y: 184, width: 560, height: 64)
+            questionLabel.isHidden = false
+            var frame = panel.frame
+            frame.size.height = 256
+            if let screen = panel.screen { frame.origin.y = min(frame.minY, screen.visibleFrame.maxY - 256) }
+            panel.setFrame(frame, display: true)
+            field.placeholderString = "输入回答，或点听写后核对…"
+            refresh("")
+            return
+        }
+        if let id = data["dismissQuestion"] as? String, id == questionId {
+            endVoice()
+            questionId = nil
+            questionLabel.isHidden = true
+            questionLabel.stringValue = ""
+            panel.setContentSize(NSSize(width: 600, height: 186))
+            field.placeholderString = "说出任务，或点这里打字…"
+            if data["answered"] as? Bool == true {
+                field.stringValue = ""
+                refresh("已回复 · DSH 继续执行")
+            } else { refresh("问题已转回 DSH 或已取消") }
+            return
+        }
         if data["expand"] as? Bool == true && !panel.isVisible { show() }
         if let id = data["guideId"] as? String {
             guard id == guideId, observer.guiding else { return }
@@ -421,6 +454,12 @@ final class Skydive: NSObject, NSApplicationDelegate {
     var text: String { field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
     @objc func submit() {
         guard send.isEnabled else { return }
+        if let id = questionId {
+            guard !text.isEmpty, text.count <= 4000 else { return }
+            send.isEnabled = false
+            emit(["action":"answer", "questionId":id, "text":text])
+            return
+        }
         post(running ? "steer" : "execute")
     }
 

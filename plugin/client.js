@@ -3,10 +3,11 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
+    const quiet = '结合授权窗口的可见文字和最新纠正判断语音误识别。可逆导航先尝试，确有歧义只问一个短问题。提交、发布、发送、付款、删除或改权限前需明确确认，孤立的“提交”不算授权。'
     const prompts = {
-      execute: '请用 DSH 内置 Computer Use（cua）操作用户授权的应用。先观察目标窗口，分步执行并核对结果。工具不可用时说明原因并暂停。发送、付款或删除前先征求确认。任务：',
+      execute: quiet + '请用 DSH 内置 Computer Use（cua）操作用户授权的应用。先观察目标窗口，分步执行并核对结果。工具不可用时说明原因并暂停。任务：',
       guide: '请用 DSH Computer Use 只读观察用户授权的目标窗口，指出具体控件和下一步操作。禁止点击、输入或修改。无法观察时说明原因。问题：',
-      steer: '请调整当前桌面任务，优先按以下新指令继续：',
+      steer: quiet + '请调整当前桌面任务，优先按以下新指令继续：',
     }
     const style = {
       display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6,
@@ -76,6 +77,7 @@ window.__ModuleLoader__.load({
             const target = ctx.sessions.binding(sessionId)?.session
             if (!target) throw Error('会话已关闭')
             const prefix = action === 'observe' ? prompts.guide : prompts[action]
+            await call(panel, 'arm', {sessionId, text: prefix + text})
             const result = await target.prompt([{ type: 'text', text: prefix + text }],
               action === 'steer' ? 'steer' : 'queue', panel.abort.signal)
             if (!result.ok) throw Error(result.error.message)

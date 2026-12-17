@@ -55,6 +55,7 @@ final class Dictation {
         }
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
+        request.contextualStrings = ["创作中心", "创作者中心", "哔哩哔哩", "B站", "看屏指导", "关闭语音"]
         request.shouldReportPartialResults = true
         let node = engine.inputNode
         let format = node.outputFormat(forBus: 0)

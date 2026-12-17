@@ -1,3 +1,4 @@
+import { installQuestions } from './questions.js'
 import {guide, installVision} from './vision.js'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
@@ -14,9 +15,11 @@ const failure = message => ({ ok: false, error: { code: 'skydive/unavailable', m
 export function apply(ctx) {
   installVision(ctx)
   let active
+  installQuestions(ctx, () => active)
   function close(panel, message) {
     if (active !== panel) return
     active = undefined
+    panel.pending?.finish()
     panel.guide?.abort()
     clearTimeout(panel.lease)
     panel.resolve?.(failure(message))
@@ -52,6 +55,18 @@ export function apply(ctx) {
       try {
         const event = JSON.parse(line)
         if (active !== panel) return
+        if (event.action === 'expanded') panel.expanded = true
+        if (event.action === 'compact') {
+          panel.expanded = false
+          panel.pending?.finish()
+        }
+        if (event.action === 'answer') {
+          if (panel.pending && panel.pending.id === event.questionId &&
+              typeof event.text === 'string' && event.text.length <= 4000 && event.text.trim()) {
+            panel.pending.finish(event.text.trim())
+          }
+          return
+        }
         if (event.action === 'guide' || event.action === 'cancelGuide') {
           panel.guide?.abort()
           if (event.action === 'cancelGuide') return
@@ -88,6 +103,11 @@ export function apply(ctx) {
     }
     clearTimeout(panel.lease)
     panel.lease = setTimeout(() => close(panel, '会话连接超时'), 30000)
+    if (method === 'arm') {
+      panel.sessionId = body.state.sessionId
+      panel.armed = body.state.text
+      return success({})
+    }
     if (method === 'update') {
       panel.socket?.write(JSON.stringify(body.state) + '\n')
       return success({})

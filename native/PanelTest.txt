@@ -59,22 +59,34 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         skydive.speech.update("打开")
         skydive.speech.update("打开计算器")
     case 1:
+        guard skydive.questionId != nil else { return }
+        precondition(skydive.questionLabel.stringValue == "需要哪种模式？ · 标准模式 / 科学模式")
+        precondition(!skydive.speech.active && !skydive.continuous)
+        skydive.mic.performClick(nil)
+        skydive.speech.update("标准模式")
+        skydive.mic.performClick(nil)
+        precondition(skydive.send.title == "回复")
+        skydive.submit()
+    case 2:
+        guard skydive.questionId == nil && skydive.field.stringValue.isEmpty else { return }
+        skydive.live.performClick(nil)
+    case 3:
         guard skydive.running else { return }
         precondition(skydive.speech.active && skydive.continuous)
         skydive.speech.update("改为科学模式")
         skydive.speech.finalized()
-    case 2:
+    case 4:
         precondition(skydive.speech.active && skydive.continuous)
         skydive.speech.update("停止。")
         precondition(!skydive.speech.active && !skydive.continuous)
-    case 3:
+    case 5:
         guard !skydive.running else { return }
         skydive.field.stringValue = "如何切换模式"
         skydive.observer.changed()
-    case 4:
+    case 6:
         guard skydive.running else { return }
         skydive.stop.performClick(nil)
-    case 5:
+    case 7:
         guard !skydive.running else { return }
         skydive.field.stringValue = ""
         skydive.live.performClick(nil)
@@ -82,15 +94,15 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         skydive.speech.update("画箭头")
         skydive.speech.finalized()
         precondition(skydive.ink.active && skydive.ink.canvas.pen == .arrow)
-    case 6:
+    case 8:
         skydive.speech.update("切换圈选")
         skydive.speech.finalized()
         precondition(skydive.ink.canvas.pen == .ellipse)
-    case 7:
+    case 9:
         skydive.speech.update("退出画线")
         skydive.speech.finalized()
         precondition(!skydive.ink.active)
-    case 8:
+    case 10:
         skydive.speech.update("关闭语音")
         precondition(!skydive.speech.active)
         let preview = NSImage(size: NSSize(width: 400, height: 300))
