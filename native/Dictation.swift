@@ -14,9 +14,9 @@ final class Dictation {
     var started: () -> Void = {}
     var finalized: () -> Void = {}
     var update: (String) -> Void = { _ in }
-    var ended: (String) -> Void = { _ in }
+    var ended: (String, Bool) -> Void = { _, _ in }
 
-    func stop(_ message: String = "已结束听写，请核对文字") {
+    func stop(_ message: String = "已结束听写，请核对文字", renewable: Bool = false) {
         guard active else { return }
         active = false
         generation += 1
@@ -26,7 +26,7 @@ final class Dictation {
         installed = false
         task?.cancel()
         task = nil
-        ended(message)
+        ended(message, renewable)
     }
 
     func start() {
@@ -77,11 +77,17 @@ final class Dictation {
             DispatchQueue.main.async {
                 guard id == self.generation else { return }
                 if let result { self.update(result.bestTranscription.formattedString) }
-                if let error { self.stop(error.localizedDescription) }
-                else if result?.isFinal == true { self.finalized(); self.stop() }
+                guard id == self.generation else { return }
+                if let error { self.stop(error.localizedDescription, renewable: true) }
+                else if result?.isFinal == true {
+                    self.finalized()
+                    if id == self.generation { self.stop(renewable: true) }
+                }
             }
         }
         started()
-        timeout = Timer.scheduledTimer(withTimeInterval: 55, repeats: false) { _ in self.stop() }
+        timeout = Timer.scheduledTimer(withTimeInterval: 55, repeats: false) { _ in
+            if id == self.generation { self.stop(renewable: true) }
+        }
     }
 }

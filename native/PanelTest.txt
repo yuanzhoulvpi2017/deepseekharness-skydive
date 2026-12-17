@@ -8,10 +8,10 @@ final class Dictation {
     var level: (CGFloat) -> Void = { _ in }
     var update: (String) -> Void = { _ in }
     var finalized: () -> Void = {}
-    var ended: (String) -> Void = { _ in }
+    var ended: (String, Bool) -> Void = { _, _ in }
     func start() { active = true; DispatchQueue.main.async { self.started() } }
-    func stop() {
-        if active { active = false; ended("听写结束") }
+    func stop(renewable: Bool = false) {
+        if active { active = false; ended("听写结束", renewable) }
     }
 }
 var stage = 0
@@ -73,7 +73,6 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
                 let path = URL(fileURLWithPath: file).deletingLastPathComponent().appendingPathComponent("voice-preview.png")
                 try? bitmap.representation(using: .png, properties: [:])?.write(to: path)
             }
-            skydive.speech.level(0)
         }
         skydive.speech.update("打开")
         skydive.speech.update("打开计算器")
@@ -105,7 +104,10 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         skydive.submit()
     case 2:
         guard skydive.questionId == nil && skydive.field.stringValue.isEmpty else { return }
-        skydive.toggleLive()
+        precondition(skydive.continuous && skydive.speech.active)
+        skydive.listeningSince -= 55
+        skydive.speech.stop(renewable: true)
+        precondition(skydive.continuous && skydive.renewal != nil)
     case 3:
         guard skydive.running && skydive.replyText.string.contains("已切换页面") else { return }
         precondition(!skydive.replyScroll.isHidden && skydive.panel.frame.height > 60)
@@ -191,6 +193,31 @@ Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
         precondition(!skydive.field.isEditable && !skydive.questionLabel.isHidden)
         skydive.receive(["dismissApproval":"test"])
         precondition(skydive.field.isEditable && skydive.questionLabel.isHidden)
+        precondition(!skydive.continuous && !skydive.speech.active)
+        skydive.toggleLive()
+        skydive.speech.update("再说一遍")
+        skydive.speech.finalized()
+    case 15:
+        guard !skydive.running && skydive.replyText.string.contains("第二轮完成") else { return }
+        precondition(skydive.continuous && skydive.speech.active && skydive.orb.state == .listening)
+        skydive.receive(["approvalId":"pause"])
+        precondition(!skydive.speech.active)
+        skydive.receive(["dismissApproval":"pause"])
+        precondition(skydive.speech.active && skydive.continuous)
+        skydive.listeningSince -= 55
+        skydive.speech.stop(renewable: true)
+    case 16:
+        guard skydive.speech.active else { return }
+        skydive.speech.update("接着做")
+        skydive.speech.finalized()
+    case 17:
+        guard !skydive.running && skydive.replyText.string.contains("第三轮完成") else { return }
+        precondition(skydive.continuous && skydive.speech.active)
+        skydive.listeningSince -= 55
+        skydive.speech.stop(renewable: true)
+        skydive.collapse()
+    case 18:
+        precondition(!skydive.speech.active && !skydive.continuous && skydive.renewal == nil)
         skydive.quit()
     default: return
     }

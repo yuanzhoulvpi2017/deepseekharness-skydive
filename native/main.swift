@@ -59,6 +59,10 @@ final class Skydive: NSObject, NSApplicationDelegate {
     var guideId: String?
     var guideCount = 0
     var continuous = false
+    var resumeAfterPrompt = false
+    var renewal: Timer?
+    var listeningSince: TimeInterval = 0
+    var quickFailures = 0
     var silence: Timer?
     var voiceKey: EventHotKeyRef?
     var mode = 0
@@ -151,7 +155,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         field.font = .systemFont(ofSize: 17)
         field.placeholderString = "说出任务，或点这里打字…"
         field.beginTyping = { [weak self] in
-            if self?.speech.active == true { self?.endVoice() }
+            if self?.speech.active == true || self?.continuous == true { self?.endVoice() }
         }
         field.target = self
         field.action = #selector(submit)
@@ -159,15 +163,31 @@ final class Skydive: NSObject, NSApplicationDelegate {
         root.addSubview(field)
         speech.level = { [weak self] in self?.showLevel($0) }
         speech.started = {
+            self.listeningSince = ProcessInfo.processInfo.systemUptime
             self.refresh(self.continuous ? "正在听 · 停顿后自动发送" : "本机听写 · 结束后请核对文字")
             self.emit(["action": "listening"])
         }
         speech.update = { self.transcript($0) }
         speech.finalized = { if self.continuous { self.finishPhrase() } }
-        speech.ended = { message in
+        speech.ended = { [weak self] message, renewable in
+            guard let self else { return }
             self.showLevel(0)
             self.silence?.invalidate()
-            if self.continuous && !self.waiting { self.continuous = false }
+            if self.continuous && !self.waiting {
+                if renewable && self.canListen {
+                    let brief = ProcessInfo.processInfo.systemUptime - self.listeningSince < 2
+                    self.quickFailures = brief ? self.quickFailures + 1 : 0
+                    if self.quickFailures <= 3 {
+                        self.refresh("正在恢复语音…")
+                        self.renewal = Timer.scheduledTimer(withTimeInterval: brief ? 0.35 * Double(self.quickFailures) : 0.08,
+                                                           repeats: false) { [weak self] _ in
+                            self?.listen()
+                        }
+                        return
+                    }
+                }
+                self.continuous = false
+            }
             self.refresh(message)
             if self.field.isEditable { self.panel.makeFirstResponder(self.field) }
         }
@@ -313,7 +333,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         }
         add("新会话", #selector(newSession), canSwitch)
         menu.addItem(.separator())
-        add(continuous ? "关闭语音" : "连续语音", #selector(toggleLive), continuous || (!speech.active && !waiting && questionId == nil && approvalId == nil && !observer.active))
+        add(continuous || resumeAfterPrompt ? "关闭语音" : "连续语音", #selector(toggleLive), continuous || resumeAfterPrompt || (!speech.active && !waiting && questionId == nil && approvalId == nil && !observer.active))
         add(speech.active ? "结束听写" : "听写", #selector(dictate), !continuous && !waiting && !observer.active && approvalId == nil)
         add(observer.guiding ? "结束指导" : "看屏指导", #selector(showGuide), canGuide)
         add(observer.active ? "取消观察" : "变化后复查", #selector(observe), !observer.guiding && (observer.active || (canSwitch && !speech.active)))
@@ -399,7 +419,8 @@ final class Skydive: NSObject, NSApplicationDelegate {
         if approvalId != nil { field.placeholderString = "等待 DSH 确认…" }
         else if questionId != nil { field.placeholderString = "输入回答，按回车回复…" }
         else if waiting || observer.active { field.placeholderString = message }
-        else if speech.active { field.placeholderString = running ? "正在听，补充指令…" : "正在听，说出任务或点这里打字…" }
+        else if continuous && !speech.active { field.placeholderString = "正在恢复语音…" }
+        else if speech.active { field.placeholderString = running ? "正在听，补充指令…" : replyText.string.isEmpty ? "正在听，说出任务或点这里打字…" : "正在听，继续说下一件事…" }
         else if running { field.placeholderString = "正在执行，输入补充指令…" }
         else if message.contains("失败") || message.contains("请") || message.contains("不可用") { field.placeholderString = message }
         else { field.placeholderString = ["输入任务，按回车发送…", "只问答 · 输入问题…", "指路 · 输入目标窗口和问题…"][mode] }
@@ -449,7 +470,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
             }
         }
         if let id = data["approvalId"] as? String {
-            endVoice()
+            pauseForPrompt()
             approvalId = id
             questionLabel.frame = NSRect(x: 20, y: 59, width: 560, height: 60)
             if let name = data["appName"] as? String {
@@ -480,10 +501,11 @@ final class Skydive: NSObject, NSApplicationDelegate {
             questionLabel.isHidden = true
             layoutReply()
             refresh("")
+            resumeVoiceIfNeeded()
             return
         }
         if let id = data["questionId"] as? String, let question = data["question"] as? String, panel.isVisible {
-            endVoice()
+            pauseForPrompt()
             questionId = id
             questionLabel.stringValue = question
             questionLabel.frame = NSRect(x: 20, y: 59, width: 560, height: 64)
@@ -494,7 +516,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
             return
         }
         if let id = data["dismissQuestion"] as? String, id == questionId {
-            endVoice()
+            speech.stop()
             questionId = nil
             questionLabel.isHidden = true
             questionLabel.stringValue = ""
@@ -504,6 +526,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
                 field.stringValue = ""
                 refresh("已回复 · DSH 继续执行")
             } else { refresh("问题已转回 DSH 或已取消") }
+            resumeVoiceIfNeeded()
             return
         }
         if data["expand"] as? Bool == true && !panel.isVisible { show() }
@@ -530,7 +553,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
             waiting = false
             if ok && data["clear"] as? Bool == true { field.stringValue = "" }
             if !ok { continuous = false; stopping = false }
-            if continuous && panel.isVisible && questionId == nil { listen() }
+            if continuous && canListen { listen() }
             else { refresh(data["message"] as? String ?? shortcut) }
         }
     }
@@ -549,13 +572,38 @@ final class Skydive: NSObject, NSApplicationDelegate {
         refresh("正在准备麦克风和语音识别…")
     }
 
+    var canListen: Bool {
+        panel.isVisible && questionId == nil && approvalId == nil && !waiting &&
+            !stopping && !observer.active && !speech.active && text.isEmpty
+    }
+
+    func pauseForPrompt() {
+        let resume = continuous
+        endVoice()
+        resumeAfterPrompt = resume
+    }
+
+    func resumeVoiceIfNeeded() {
+        defer { resumeAfterPrompt = false }
+        guard resumeAfterPrompt, canListen else { return }
+        continuous = true
+        listen()
+    }
+
     func listen() {
+        renewal?.invalidate()
+        renewal = nil
+        guard continuous, canListen else { return }
         prefix = ""
         speech.start()
         refresh("正在准备麦克风和语音识别…")
     }
 
     func endVoice() {
+        resumeAfterPrompt = false
+        renewal?.invalidate()
+        renewal = nil
+        quickFailures = 0
         continuous = false
         silence?.invalidate()
         speech.stop()
@@ -564,7 +612,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
     }
 
     @objc func toggleLive() {
-        if continuous { return endVoice() }
+        if continuous || resumeAfterPrompt { return endVoice() }
         guard questionId == nil && approvalId == nil && !waiting && !observer.active && !speech.active else { return }
         guard text.isEmpty else { return refresh("输入框中有草稿，请先发送或清空") }
         continuous = true
