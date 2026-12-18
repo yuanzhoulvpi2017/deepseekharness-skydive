@@ -15,6 +15,11 @@ enum Local {
     static func normalize(_ text:String) -> String {
         text.lowercased().trimmingCharacters(in:.whitespacesAndNewlines.union(.punctuationCharacters))
     }
+    static func requested(_ name:String, in task:String) -> Bool {
+        guard let bundle = apps[normalize(name)] else { return false }
+        return apps.contains { $0.value == bundle && task.localizedCaseInsensitiveContains($0.key) }
+    }
+
     static func launchName(_ text:String) -> String? {
         let cmd = normalize(text)
         for prefix in ["请帮我打开","帮我打开","给我打开","请打开","打开","启动","切换到","open "] where cmd.hasPrefix(prefix) {
@@ -34,6 +39,32 @@ enum Local {
         }
         return nil
     }
+    // A model may name a website, but only the user's direct route may supply a path or query.
+    static func homepage(_ text: String) throws -> URL {
+        guard let url = WebRoute.webURL(text), url.path.isEmpty || url.path == "/",
+              url.query == nil, url.fragment == nil, url.port == nil else {
+            throw Issue("无法自动访问这个地址，请直接输入要打开的网页。")
+        }
+        return url
+    }
+
+    static func browserName(_ app: NSRunningApplication) -> String? {
+        ["chrome", "safari"].first { apps[$0] == app.bundleIdentifier }
+    }
+
+    @MainActor static func browse(_ url: URL, browser: String?) async throws -> NSRunningApplication {
+        let ws = NSWorkspace.shared
+        let name = normalize(browser ?? "浏览器")
+        guard let bundle = apps[name], ["", "com.google.Chrome", "com.apple.Safari"].contains(bundle) else {
+            throw Issue("不支持此浏览器")
+        }
+        let location = bundle.isEmpty ? ws.urlForApplication(toOpen:URL(string:"https://example.com")!) :
+            ws.urlForApplication(withBundleIdentifier:bundle)
+        guard let location else { throw Issue("未找到指定的浏览器") }
+        try Task.checkCancellation()
+        return try await ws.open([url], withApplicationAt:location, configuration:NSWorkspace.OpenConfiguration())
+    }
+
     @MainActor static func open(_ name:String) async throws -> NSRunningApplication {
         guard let bundle = apps[normalize(name)] else { throw Issue("未找到可直接启动的应用「\(name)」") }
         let ws = NSWorkspace.shared
@@ -109,30 +140,54 @@ actor Desktop {
         guard !lines.isEmpty else { throw Issue("未读取到控件，请使用「看屏指导」。") }
         return lines.joined(separator:"\n")
     }
-    func describe(_ id:Int, value:String?) throws -> String {
-        guard let entry = entries[id], !entry.label.isEmpty || value != nil else { throw Issue("无法明确操作目标，已停止") }
-        if let value {
-            guard ["AXTextField","AXTextArea","AXComboBox"].contains(entry.role),
-                  !value.isEmpty, value.count <= 120, !value.contains(where:{$0.isNewline}) else { throw Issue("不支持此输入框或内容过长") }
-            return "将「\(entry.label)」替换为「\(value)」"
-        }
-        guard ["AXButton","AXLink","AXCheckBox","AXRadioButton","AXMenuButton","AXPopUpButton"].contains(entry.role)
-            else { throw Issue("此控件不支持直接点击") }
-        return "点击「\(entry.label)」"
-    }
-    func perform(_ id:Int, value:String?, pid:pid_t) throws {
-        _ = try describe(id,value:value)
+    // Only operate on the exact element from the last foreground snapshot.
+    // Address bars need navigation, since AXValue alone does not commit the URL.
+    func perform(_ id:Int, value:String?, pid:pid_t) throws -> URL? {
         guard let app = owner, let before = window, let now = focused(app), CFEqual(before,now),
               let item = entries[id], string(item.element,"AXSubrole") != "AXSecureTextField",
               item.role == string(item.element,"AXRole"), item.label == label(item.element),
-              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+              let target = NSWorkspace.shared.frontmostApplication, target.processIdentifier == pid else {
             throw Issue("前台窗口或控件已变化，已取消操作")
         }
+        let url = try Self.validate(role:item.role, label:item.label, value:value, bundle:target.bundleIdentifier ?? "")
         try Task.checkCancellation()
+        entries = [:]
+        if let url { return url }
         let status: AXError
         if let value { status = AXUIElementSetAttributeValue(item.element,"AXValue" as CFString,value as CFString) }
         else { status = AXUIElementPerformAction(item.element,"AXPress" as CFString) }
-        entries = [:]
         guard status == .success else { throw Issue("应用拒绝控件操作（\(status.rawValue)）") }
+        return nil
+    }
+
+    static func validate(role:String, label:String, value:String?, bundle:String) throws -> URL? {
+        let title = label.folding(options:[.caseInsensitive, .widthInsensitive], locale:nil)
+            .filter { !$0.isWhitespace }
+        let protectedApps = ["com.apple.systempreferences", "com.apple.SecurityAgent", "com.apple.Passwords",
+                             "com.apple.keychainaccess", "com.apple.Terminal", "com.googlecode.iterm2"]
+        let sensitive = ["密码","验证码","口令","密钥","授权","允许","删除","清空","移到废纸篓","付款","支付","转账",
+                         "下单","购买","发送","发布","提交","汇款","订购","立即支付","password","passcode","securitycode","allow","delete",
+                         "erase","movetotrash","checkout","purchase","paynow","placeorder","send","publish","submit"]
+        guard !protectedApps.contains(bundle), !sensitive.contains(where:title.contains),
+              !["ok","确定","确认","同意","accept","confirm","pay","buy","approve"].contains(title) else {
+            throw Issue("已停止，敏感操作需手动完成。")
+        }
+        if let value {
+            guard ["AXTextField","AXTextArea","AXComboBox"].contains(role),
+                  !value.isEmpty, value.count <= 120,
+                  value.rangeOfCharacter(from:.controlCharacters.union(.newlines)) == nil else {
+                throw Issue("不支持此输入框或内容过长")
+            }
+            let address = ["地址和搜索栏","地址栏","智能搜索栏","地址与搜索栏","addressandsearchbar","smartsearchfield"]
+            if ["com.google.Chrome","com.apple.Safari"].contains(bundle), address.contains(title) {
+                return try Local.homepage(value)
+            }
+            guard !["javascript:","data:","file:","chrome:","about:"].contains(where: Local.normalize(value).hasPrefix)
+                else { throw Issue("无法自动填写此内容") }
+        } else {
+            guard !title.isEmpty, ["AXButton","AXLink","AXCheckBox","AXRadioButton","AXMenuButton","AXPopUpButton"].contains(role)
+                else { throw Issue("此控件不支持直接点击") }
+        }
+        return nil
     }
 }

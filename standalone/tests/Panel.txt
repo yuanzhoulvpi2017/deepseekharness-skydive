@@ -1,17 +1,32 @@
 DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
-    skydive.field.stringValue = "打开计算器"
+    let browser = CommandLine.arguments.contains("--browser")
+    let bundle = browser ? "com.google.Chrome" : "com.apple.calculator"
+    let command = browser ? "用 Chrome 打开 B 站" : "打开计算器"
+    skydive.field.stringValue = command
     skydive.show()
+    // A standalone client must not display confirmation events from the plugin protocol.
+    skydive.receive(["approvalId":"old"])
+    skydive.receive(["questionId":"old","question":"执行一次？","choices":[["label":"执行一次"]]])
     skydive.submit()
-    DispatchQueue.main.asyncAfter(deadline:.now()+4) {
+    let start = ProcessInfo.processInfo.systemUptime
+    Timer.scheduledTimer(withTimeInterval:0.05,repeats:true) { timer in
+        guard skydive.questionId == nil, skydive.approvalId == nil,
+              skydive.choiceButtons.isEmpty, !skydive.field.isHidden else {
+            print("Unexpected confirmation")
+            exit(1)
+        }
+        if skydive.running && ProcessInfo.processInfo.systemUptime - start < 12 { return }
+        timer.invalidate()
         guard skydive.replyText.string.hasPrefix("已打开"),
-              !NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.calculator").isEmpty,
-              !skydive.running, skydive.field.isEditable, skydive.panel.isVisible else {
+              !browser || skydive.replyText.string.contains("www.bilibili.com"),
+              !NSRunningApplication.runningApplications(withBundleIdentifier:bundle).isEmpty,
+              !skydive.running, !skydive.waiting, skydive.field.isEditable, skydive.panel.isVisible else {
             print("Panel test failed",skydive.replyText.string)
             exit(1)
         }
         skydive.assistant.handle(["action":"newSession"])
         precondition(skydive.replyText.string.isEmpty)
-        print("Calculator launched, panel ready, session reset")
+        print(command, "passed without prompts, panel ready, session reset")
         skydive.quit()
     }
 }

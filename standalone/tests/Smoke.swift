@@ -3,6 +3,27 @@ import AppKit
 @main
 struct Check {
     static func main() async throws {
+        checkRoutes()
+        let chrome = "com.google.Chrome"
+        let address = try Desktop.validate(role:"AXTextField",label:"地址和搜索栏",value:"https://www.bilibili.com",bundle:chrome)
+        precondition(address?.host == "www.bilibili.com")
+        precondition(WebRoute.mentions(address!, in:"帮我打开B站"))
+        precondition(!WebRoute.mentions(address!, in:"打开微博"))
+        precondition(Local.requested("chrome", in:"请用谷歌浏览器打开网站"))
+        precondition(!Local.requested("邮件", in:"请用谷歌浏览器打开网站"))
+        let search = try Desktop.validate(role:"AXTextField",label:"搜索",value:"杭州天气",bundle:chrome)
+        precondition(search == nil)
+        _ = try Desktop.validate(role:"AXButton",label:"播放",value:nil,bundle:chrome)
+        for label in ["支付","删除","发 送","Allow","Delete","确认购买"] {
+            do {
+                _ = try Desktop.validate(role:"AXButton",label:label,value:nil,bundle:chrome)
+                preconditionFailure(label)
+            } catch is Issue {}
+        }
+        for address in ["javascript:alert(1)", "file:///tmp", "https://example.org/?q=value", "https://example.org/logout"] {
+            precondition((try? Local.homepage(address)) == nil)
+        }
+        print("Web routes, address bar and sensitive action checks passed")
         precondition(Local.launchName("帮我打开计算器。") == "计算器")
         precondition(Local.launchName("打开浏览器然后发消息") == nil)
         precondition(Local.launchName("打开终端") == nil)

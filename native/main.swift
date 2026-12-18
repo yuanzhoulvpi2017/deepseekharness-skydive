@@ -592,6 +592,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
                 if follow { replyText.scrollToEndOfDocument(nil) }
             }
         }
+        #if !STANDALONE
         if let id = data["approvalId"] as? String {
             pauseForPrompt()
             approvalId = id
@@ -675,6 +676,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
             resumeVoiceIfNeeded()
             return
         }
+        #endif
         if data["expand"] as? Bool == true && !panel.isVisible { show() }
         if let id = data["guideId"] as? String {
             guard id == guideId, observer.guiding else { return }
@@ -840,19 +842,22 @@ final class Skydive: NSObject, NSApplicationDelegate {
         if observer.guiding { return observer.stop() }
         guard !text.isEmpty else { return refresh("先输入或听写问题，例如：在哪里调整字号？") }
         guard text.count <= 4000 else { return refresh("问题最多 4000 字") }
+        guard canGuide else { return }
+        #if !STANDALONE
         let alert = NSAlert()
         alert.messageText = "选择窗口后开始看屏指导"
-        #if STANDALONE
-        alert.informativeText = "所选窗口的画面和问题通过 SSH 发给 Ubuntu 上的 MiniCPM。最多 2 分钟、12 张。提示圈不会点击。"
-        #else
         alert.informativeText = "提示圈会短暂显示在所选窗口上，不会点击。所选窗口的截图会存入 DSH 附件并发送给 DeepSeek 账号的 Flash 模型。最多 2 分钟、12 张。"
-        #endif
         alert.addButton(withTitle: "选择窗口")
         alert.addButton(withTitle: "取消")
         guard alert.runModal() == .alertFirstButtonReturn, canGuide else { return }
+        #endif
         guideCount = 0
         observer.pick(guide: true)
+        #if STANDALONE
+        refresh("选择窗口后发往 Ubuntu · 最多 2 分钟、12 张")
+        #else
         refresh("请选择要指导的窗口")
+        #endif
     }
 
     func requestGuide(_ data: Data) {
