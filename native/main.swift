@@ -114,7 +114,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
     var waiting = false
     var prefix = ""
     var shortcut = ""
-    var settingUpControl = false
+    var settingUpPermission = false
 
     #if STANDALONE
     lazy var assistant = MacAssistant(self)
@@ -349,7 +349,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         emit(["action": "expanded"])
         panel.makeKeyAndOrderFront(nil)
         refreshActivity()
-        if listenOnOpen && !settingUpControl && questionId == nil && approvalId == nil && text.isEmpty && !waiting && !observer.active && !speech.active {
+        if listenOnOpen && !settingUpPermission && questionId == nil && approvalId == nil && text.isEmpty && !waiting && !observer.active && !speech.active {
             continuous = true
             listen()
         } else if field.isEditable {
@@ -421,7 +421,8 @@ final class Skydive: NSObject, NSApplicationDelegate {
             item.state = mode == index ? .on : .off
         }
         #if STANDALONE
-        menu.addItem(assistant.controlItem())
+        menu.addItem(assistant.permissionItem(.control))
+        menu.addItem(assistant.permissionItem(.screen))
         menu.addItem(assistant.settingsItem())
         let remote = add("通过 Ubuntu MiniCPM 转录语音", #selector(toggleMini), canSwitch)
         remote.state = speech.useMini ? .on : .off
@@ -437,7 +438,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         let entry = menu.addItem(withTitle:"语音停顿时长", action:nil, keyEquivalent:"")
         entry.submenu = pace
         menu.addItem(.separator())
-        if !settingUpControl {
+        if !settingUpPermission {
             add(continuous || resumeAfterPrompt ? "关闭语音" : "连续语音", #selector(toggleLive), continuous || resumeAfterPrompt || (!speech.active && !waiting && questionId == nil && approvalId == nil && !observer.active))
             add(speech.active ? "结束听写" : "听写", #selector(dictate), !continuous && !waiting && !observer.active && approvalId == nil)
         }
@@ -477,7 +478,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         let elapsed = Int(ProcessInfo.processInfo.systemUptime - startedAt)
         let phase: String
         if stopping { phase = "正在停止" }
-        else if settingUpControl { phase = "等待系统授权" }
+        else if settingUpPermission { phase = "等待系统授权" }
         else if approvalId != nil { phase = "等待授权" }
         else if questionId != nil { phase = "等待回复" }
         else if waiting { phase = "正在提交" }
@@ -536,7 +537,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
 
     func refresh(_ message: String) {
         refreshActivity()
-        field.isEditable = !settingUpControl && !waiting && !speech.active && !observer.active && approvalId == nil
+        field.isEditable = !settingUpPermission && !waiting && !speech.active && !observer.active && approvalId == nil
         field.toolTip = message + " · 右键更多选项 · Esc 收起"
         if approvalId != nil { field.placeholderString = "等待 DSH 确认…" }
         else if questionId != nil { field.placeholderString = "输入回答，按回车回复…" }
@@ -556,11 +557,12 @@ final class Skydive: NSObject, NSApplicationDelegate {
         if !choiceButtons.isEmpty { height = questionLabel.frame.maxY + 4 }
         if !allowApp.isHidden { height = 116 }
         if visible {
+            replyScroll.frame.origin.y = settingUpPermission ? 90 : 63
             let measured = replyText.attributedString().boundingRect(
                 with: NSSize(width: 540, height: 130), options: [.usesLineFragmentOrigin, .usesFontLeading])
             let lines = min(116, max(28, ceil(measured.height) + 8))
             replyScroll.frame.size.height = lines
-            height = 76 + lines
+            height = replyScroll.frame.minY + 13 + lines
         }
         if busy {
             height += 38
@@ -722,7 +724,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
     }
 
     @objc func dictate() {
-        guard !settingUpControl else { return }
+        guard !settingUpPermission else { return }
         if speech.active { return speech.stop() }
         prefix = field.stringValue
         speech.start()
@@ -730,7 +732,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
     }
 
     var canListen: Bool {
-        !settingUpControl && panel.isVisible && questionId == nil && approvalId == nil && !waiting &&
+        !settingUpPermission && panel.isVisible && questionId == nil && approvalId == nil && !waiting &&
             !stopping && !observer.active && !speech.active && text.isEmpty
     }
 
@@ -772,7 +774,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
     }
 
     @objc func toggleLive() {
-        guard !settingUpControl else { return }
+        guard !settingUpPermission else { return }
         if continuous || resumeAfterPrompt { return endVoice() }
         guard questionId == nil && approvalId == nil && !waiting && !observer.active && !speech.active else { return }
         guard text.isEmpty else { return refresh("输入框中有草稿，请先发送或清空") }

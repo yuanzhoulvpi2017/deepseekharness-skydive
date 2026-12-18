@@ -1,0 +1,34 @@
+// A local receiver in place of System Settings. It never modifies system grants.
+final class FileReceiver: NSView {
+    override func draggingEntered(_ sender:NSDraggingInfo) -> NSDragOperation { .copy }
+    override func performDragOperation(_ sender:NSDraggingInfo) -> Bool {
+        let urls = sender.draggingPasteboard.readObjects(forClasses:[NSURL.self],
+            options:[.urlReadingFileURLsOnly:true]) as? [URL]
+        guard urls?.count == 1, let file = urls?.first, file.pathExtension == "app",
+              file.standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL else { exit(1) }
+        print("Native file drag received the running app URL")
+        DispatchQueue.main.async { skydive.quit() }
+        return true
+    }
+}
+
+DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
+    skydive.presentPanel(listenOnOpen:false)
+    skydive.settingUpPermission = true
+    skydive.field.isHidden = true
+    skydive.receive(["running":true,"reply":DesktopPermission.control.instructions(opened:true)])
+    let row = ControlAccessRow(.control)
+    let root = skydive.panel.contentView!
+    root.addSubview(row)
+    precondition(row.frame.maxY < skydive.replyScroll.frame.minY)
+    precondition(skydive.replyScroll.frame.maxY < skydive.activity.frame.minY)
+    for x:CGFloat in [28,130,259] {
+        precondition(root.hitTest(NSPoint(x:x,y:44)) is AppFileDrag)
+    }
+    let receiver = FileReceiver(frame:NSRect(x:320,y:0,width:240,height:64))
+    receiver.registerForDraggedTypes([.fileURL])
+    row.addSubview(receiver)
+    print("Drag the chip to the gear to verify the URL")
+    DispatchQueue.main.asyncAfter(deadline:.now()+120) { exit(1) }
+}
+app.run()

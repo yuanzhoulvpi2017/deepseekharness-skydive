@@ -1,6 +1,12 @@
 import AppKit
 import ApplicationServices
 
+enum NavigationIssue: LocalizedError {
+    case invalid
+    var errorDescription: String? { "没有找到符合这次任务的可用网页，已停止访问。" }
+    static let retry = "网页地址不完整或与用户要求不符，没有访问。只使用原始指令中的站名、网址或关键词，改用 visit 或 search。不要要求用户重输网址。"
+}
+
 enum Local {
     static let apps = [
         "计算器":"com.apple.calculator", "calculator":"com.apple.calculator",
@@ -39,13 +45,16 @@ enum Local {
         }
         return nil
     }
-    // A model may name a website, but only the user's direct route may supply a path or query.
-    static func homepage(_ text: String) throws -> URL {
-        guard let url = WebRoute.webURL(text), url.path.isEmpty || url.path == "/",
-              url.query == nil, url.fragment == nil, url.port == nil else {
-            throw Issue("无法自动访问这个地址，请直接输入要打开的网页。")
+    // A model cannot turn page contents into a search query.
+    static func keywordSearch(_ text:String, task:String) -> URL? {
+        let query = text.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !query.isEmpty, query.count <= 120, !query.contains(where: \.isNewline),
+              !query.contains("://"), !query.contains("@"), task.localizedCaseInsensitiveContains(query) else { return nil }
+        if let site = WebRoute.webURL("www.bilibili.com"), WebRoute.mentions(site, in:task) {
+            guard let route = WebRoute.parse("在B站搜索" + query), route.url.host == "search.bilibili.com" else { return nil }
+            return route.url
         }
-        return url
+        return search("搜索" + query)
     }
 
     static func browserName(_ app: NSRunningApplication) -> String? {
@@ -142,14 +151,14 @@ actor Desktop {
     }
     // Only operate on the exact element from the last foreground snapshot.
     // Address bars need navigation, since AXValue alone does not commit the URL.
-    func perform(_ id:Int, value:String?, pid:pid_t) throws -> URL? {
+    func perform(_ id:Int, value:String?, pid:pid_t, task:String) throws -> URL? {
         guard let app = owner, let before = window, let now = focused(app), CFEqual(before,now),
               let item = entries[id], string(item.element,"AXSubrole") != "AXSecureTextField",
               item.role == string(item.element,"AXRole"), item.label == label(item.element),
               let target = NSWorkspace.shared.frontmostApplication, target.processIdentifier == pid else {
             throw Issue("前台窗口或控件已变化，已取消操作")
         }
-        let url = try Self.validate(role:item.role, label:item.label, value:value, bundle:target.bundleIdentifier ?? "")
+        let url = try Self.validate(role:item.role, label:item.label, value:value, bundle:target.bundleIdentifier ?? "", task:task)
         try Task.checkCancellation()
         entries = [:]
         if let url { return url }
@@ -160,7 +169,7 @@ actor Desktop {
         return nil
     }
 
-    static func validate(role:String, label:String, value:String?, bundle:String) throws -> URL? {
+    static func validate(role:String, label:String, value:String?, bundle:String, task:String = "") throws -> URL? {
         let title = label.folding(options:[.caseInsensitive, .widthInsensitive], locale:nil)
             .filter { !$0.isWhitespace }
         let protectedApps = ["com.apple.systempreferences", "com.apple.SecurityAgent", "com.apple.Passwords",
@@ -174,14 +183,18 @@ actor Desktop {
         }
         if let value {
             guard ["AXTextField","AXTextArea","AXComboBox"].contains(role),
-                  !value.isEmpty, value.count <= 120,
+                  !value.isEmpty,
                   value.rangeOfCharacter(from:.controlCharacters.union(.newlines)) == nil else {
                 throw Issue("不支持此输入框或内容过长")
             }
             let address = ["地址和搜索栏","地址栏","智能搜索栏","地址与搜索栏","addressandsearchbar","smartsearchfield"]
             if ["com.google.Chrome","com.apple.Safari"].contains(bundle), address.contains(title) {
-                return try Local.homepage(value)
+                guard let url = WebRoute.destination(value,task:task), WebRoute.mentions(url,in:task) else {
+                    throw NavigationIssue.invalid
+                }
+                return url
             }
+            guard value.count <= 120 else { throw Issue("输入内容过长") }
             guard !["javascript:","data:","file:","chrome:","about:"].contains(where: Local.normalize(value).hasPrefix)
                 else { throw Issue("无法自动填写此内容") }
         } else {

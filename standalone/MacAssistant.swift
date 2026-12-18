@@ -12,7 +12,7 @@ final class MacAssistant: NSObject {
     private var mode = "execute"
     private let desktop = Desktop()
     private var revision = UUID()
-    private lazy var controlRow = ControlAccessRow(frame:NSRect(x:20,y:13,width:560,height:32))
+    private var permissionRow: ControlAccessRow?
 
     init(_ ui:Skydive) { self.ui = ui }
 
@@ -35,7 +35,7 @@ final class MacAssistant: NSObject {
         item.button?.sendAction(on:[.leftMouseUp,.rightMouseUp])
         ui.dock.setFrameOrigin(NSPoint(x:ui.dock.frame.minX,y:ui.dock.frame.minY - 56))
         if CommandLine.arguments.contains("--check-control") {
-            checkControl()
+            checkPermission(.control)
         }
     }
     @objc private func menu() {
@@ -46,26 +46,29 @@ final class MacAssistant: NSObject {
             menu.popUp(positioning:nil,at:NSPoint(x:0,y:button.bounds.minY),in:button)
         } else { ui.toggle() }
     }
-    func controlItem() -> NSMenuItem {
-        let state = AXIsProcessTrusted() ? "已开启" : "去设置…"
-        let item = NSMenuItem(title:"控制权限 · " + state,action:#selector(controlSettings),keyEquivalent:"")
+    func permissionItem(_ permission:DesktopPermission) -> NSMenuItem {
+        let state = permission.granted ? "已开启" : "去设置…"
+        let item = NSMenuItem(title:permission.name + " · " + state,action:#selector(permissionSettings(_:)),keyEquivalent:"")
         item.target = self
-        item.isEnabled = ui.canSwitch || ui.settingUpControl
+        item.representedObject = permission
+        item.isEnabled = ui.canSwitch || permissionRow?.permission == permission
         return item
     }
 
-    @objc private func controlSettings() {
-        if ui.settingUpControl || AXIsProcessTrusted() {
-            NSWorkspace.shared.open(ControlAccess.settings)
-            return
-        }
-        checkControl()
+    @objc private func permissionSettings(_ item:NSMenuItem) {
+        if let permission = item.representedObject as? DesktopPermission { openPermission(permission) }
     }
 
-    private func checkControl() {
+    private func openPermission(_ permission:DesktopPermission) {
+        if ui.settingUpPermission || permission.granted {
+            NSWorkspace.shared.open(permission.settings)
+        } else { checkPermission(permission) }
+    }
+
+    private func checkPermission(_ permission:DesktopPermission) {
         guard ui.canSwitch else { return }
         if !ui.panel.isVisible { ui.presentPanel(listenOnOpen:false) }
-        handle(["action":"execute","text":"检查控制权限","preserveDraft":"true"])
+        handle(["action":"execute","text":"检查" + permission.name,"preserveDraft":"true"])
     }
 
     func settingsItem() -> NSMenuItem {
@@ -99,7 +102,7 @@ final class MacAssistant: NSObject {
                 guard !value.isEmpty else { return }
                 try APIKey.save(value)
             case .alertThirdButtonReturn:
-                controlSettings()
+                openPermission(.control)
             case NSApplication.ModalResponse(rawValue:1003): try APIKey.save("")
             default: break
             }
@@ -152,7 +155,7 @@ final class MacAssistant: NSObject {
                     try Task.checkCancellation()
                     let reply = try await run(front)
                     guard ticket == revision else { return }
-                    if !ControlAccess.isSetupCommand(instruction) {
+                    if DesktopPermission.requested(by:instruction) == nil {
                         history = Array((history + [String(instruction.suffix(600)) + "\n" + String(reply.prefix(900))]).suffix(4))
                     }
                     ui.receive(["running":false,"reply":reply,"ok":true])
@@ -168,13 +171,14 @@ final class MacAssistant: NSObject {
     private func cancel() {
         revision = UUID()
         work?.cancel()
-        hideControlHelp(resume:false)
+        hidePermissionHelp(resume:false)
     }
 
-    private func hideControlHelp(resume:Bool) {
-        guard ui.settingUpControl else { return }
-        ui.settingUpControl = false
-        controlRow.removeFromSuperview()
+    private func hidePermissionHelp(resume:Bool) {
+        guard ui.settingUpPermission else { return }
+        ui.settingUpPermission = false
+        permissionRow?.removeFromSuperview()
+        permissionRow = nil
         ui.field.isHidden = false
         ui.receive(["reply":""])
         ui.refresh("")
@@ -182,28 +186,27 @@ final class MacAssistant: NSObject {
         else { ui.resumeAfterPrompt = false }
     }
 
-    @MainActor private func ensureControl(for target:NSRunningApplication?) async throws {
+    @MainActor private func ensurePermission(_ permission:DesktopPermission, for target:NSRunningApplication?) async throws {
         try Task.checkCancellation()
-        guard !AXIsProcessTrusted() else { return }
+        guard !permission.granted else { return }
         let window = target.flatMap { ControlAccess.windowID($0.processIdentifier) }
         let ticket = revision
         var resume = false
         defer {
-            if ticket == revision { hideControlHelp(resume:resume) }
+            if ticket == revision { hidePermissionHelp(resume:resume) }
         }
         ui.pauseForPrompt()
-        ui.settingUpControl = true
+        ui.settingUpPermission = true
         ui.field.isHidden = true
-        ui.panel.contentView?.addSubview(controlRow)
-        let opened = NSWorkspace.shared.open(ControlAccess.settings)
-        let pane = "「" + ControlAccess.pane + "」"
-        let path = opened ? "在" + pane : "在系统设置 → 隐私与安全 → " + pane
-        let help = path + "中打开「" + ControlAccess.appName + "」的开关。" +
-            (target == nil ? "" : "授权后自动继续。") +
-            "\n找不到或已开仍无效？点下方按钮定位应用，用列表的「＋」重新添加。"
-        ui.receive(["reply":help])
+        if !ui.panel.isVisible { ui.presentPanel(listenOnOpen:false) }
+        let row = ControlAccessRow(permission)
+        permissionRow = row
+        ui.panel.contentView?.addSubview(row)
+        let opened = NSWorkspace.shared.open(permission.settings)
+        ui.receive(["reply":permission.instructions(opened:opened)])
         ui.refresh("等待系统授权")
-        try await ControlAccess.wait()
+        ui.panel.orderFrontRegardless()
+        try await ControlAccess.wait { permission.granted }
         if let target {
             ui.receive(["reply":"权限已开启，正在返回原窗口…"])
             try await ControlAccess.restore(target,window:window)
@@ -213,10 +216,7 @@ final class MacAssistant: NSObject {
     }
 
     @MainActor private func inspect(_ target:NSRunningApplication) async throws -> String {
-        guard CGPreflightScreenCaptureAccess() else {
-            CGRequestScreenCaptureAccess()
-            throw Issue("请在系统设置中给 Skydive 允许屏幕录制，再重新发出指令。也可用右键「看屏指导」选择窗口。")
-        }
+        try await ensurePermission(.screen,for:target)
         // SCShareableContent may include background windows from the same process.
         func frontID() -> CGWindowID? {
             guard target == NSWorkspace.shared.frontmostApplication else { return nil }
@@ -248,9 +248,9 @@ final class MacAssistant: NSObject {
         var app = front
         var evidence = ""
         if mode == "execute" {
-            if ControlAccess.isSetupCommand(instruction) {
-                try await ensureControl(for:nil)
-                return ControlAccess.appName + " 的控制权限已开启。"
+            if let permission = DesktopPermission.requested(by:instruction) {
+                try await ensurePermission(permission,for:nil)
+                return ControlAccess.appName + " 的" + permission.name + "已开启。"
             }
             if let route = WebRoute.parse(instruction) {
                 let site = route.url.host ?? "网页"
@@ -279,13 +279,15 @@ final class MacAssistant: NSObject {
         let read = "读取当前应用控件 {\"action\":\"read\"}。控件编号只在最新一次读取中有效。需要识别图像或屏幕内容时使用 {\"action\":\"see\"} 查看当前窗口。"
         let drive = """
         启动应用 {"action":"open","app":"计算器"}。可用应用 \(Local.apps.keys.sorted().joined(separator:"、"))。
-        打开网站首页 {"action":"visit","text":"https://www.bilibili.com","app":"chrome"}，app 可省略，默认系统浏览器。只访问用户要求的网站，禁止把页面数据放进网址。不要操作地址栏。
+        打开网页 {"action":"visit","text":"https://www.bilibili.com","app":"chrome"}，可直接访问具体页面。搜索 {"action":"search","text":"用户原话中的关键词"}。app 可省略，默认系统浏览器。只访问用户要求的网站，禁止把页面数据放进网址。不要操作地址栏。地址无效时换用搜索，不要要求用户提供链接。
         点击 {"action":"press","id":123}，替换文本框 {"action":"set","id":123,"text":"内容"}。操作后系统会自动重新读取界面。禁止输入密码、操作系统权限、执行代码、支付、删除或发送消息。
         """
         let system = rules + (ask ? "只能回答，禁止操作。" : read + (observe ? "只能查看，禁止操作。" : drive))
         var lastAction = ""
         var snapshotOwner: NSRunningApplication?
         var sawContent = false
+        var correctedURL = false
+        var recoveredRepeat = false
         for _ in 0..<9 {
             try Task.checkCancellation()
             ui.receive(["operation":"DeepSeek · 分析任务"])
@@ -295,8 +297,19 @@ final class MacAssistant: NSObject {
             try Task.checkCancellation()
             if decision.action == "done" { return decision.text ?? "没有收到回答" }
             guard !ask else { throw Issue("只问答模式不执行操作") }
-            let signature = "\(decision.action) \(decision.app ?? "") \(decision.id ?? 0)"
-            guard lastAction != signature else { throw Issue("重复请求同一步骤，已暂停") }
+            let navigation = decision.action == "visit" || decision.action == "search"
+            let signature = "\(decision.action) \(decision.app ?? "") \(decision.id ?? 0)" + (navigation ? (decision.text ?? "") : "")
+            if lastAction == signature {
+                guard !recoveredRepeat else { throw Issue("没有获得新的结果，已停止重复操作。") }
+                recoveredRepeat = true
+                if decision.action == "read" || decision.action == "see" {
+                    // Let a dynamically loaded page finish before one more observation.
+                    try await Task.sleep(for:.milliseconds(900))
+                } else {
+                    evidence = "上一步已经执行。不要重复操作。如果目标已完成就用 done 返回结果，否则用 read 或 see 核对界面。"
+                    continue
+                }
+            }
             lastAction = signature
             if decision.action == "open", !observe, let target = decision.app {
                 if sawContent && !Local.requested(target, in:instruction) {
@@ -308,10 +321,17 @@ final class MacAssistant: NSObject {
                 evidence = "已打开应用。需要操作时请先 read。"
                 continue
             }
-            if decision.action == "visit", !observe, let text = decision.text {
-                let url = try Local.homepage(text)
-                guard !sawContent || WebRoute.mentions(url, in:instruction) else {
-                    throw Issue("已停止，页面内容不能指定其他网站。")
+            if navigation && !observe {
+                let value = decision.text ?? ""
+                let candidate = decision.action == "search"
+                    ? Local.keywordSearch(value,task:instruction)
+                    : WebRoute.destination(value,task:instruction)
+                guard let url = candidate, decision.action == "search" || !sawContent || WebRoute.mentions(url, in:instruction) else {
+                    guard !correctedURL else { throw NavigationIssue.invalid }
+                    correctedURL = true
+                    lastAction = ""
+                    evidence = NavigationIssue.retry
+                    continue
                 }
                 ui.receive(["operation":"正在打开 " + (url.host ?? "网页")])
                 app = try await Local.browse(url, browser:decision.app)
@@ -337,15 +357,24 @@ final class MacAssistant: NSObject {
             }
             if !AXIsProcessTrusted() {
                 // After a permission change, re-read. Never replay a write or restart the entire task.
-                try await ensureControl(for:target)
+                try await ensurePermission(.control,for:target)
                 lastAction = ""
             } else if decision.action != "read" {
                 guard let id = decision.id, decision.action != "set" || decision.text != nil else { throw Issue("缺少操作参数") }
                 let value = decision.action == "set" ? decision.text : nil
                 ui.receive(["operation":name + (value == nil ? " · 点击控件" : " · 填写内容")])
-                if let url = try await desktop.perform(id,value:value,pid:pid) {
+                let destination: URL?
+                do {
+                    destination = try await desktop.perform(id,value:value,pid:pid,task:instruction)
+                } catch NavigationIssue.invalid where !correctedURL {
+                    correctedURL = true
+                    lastAction = ""
+                    snapshotOwner = nil
+                    evidence = NavigationIssue.retry
+                    continue
+                }
+                if let url = destination {
                     try Task.checkCancellation()
-                    guard WebRoute.mentions(url, in:instruction) else { throw Issue("已停止，未指定该网站。") }
                     guard target == NSWorkspace.shared.frontmostApplication else { throw Issue("前台应用已切换") }
                     app = try await Local.browse(url, browser:Local.browserName(target))
                     snapshotOwner = nil

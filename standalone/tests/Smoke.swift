@@ -3,8 +3,11 @@ import AppKit
 @main
 struct Check {
     static func main() async throws {
-        precondition(ControlAccess.isSetupCommand("检查控制权限。"))
-        precondition(!ControlAccess.isSetupCommand("检查控制权限是什么意思"))
+        precondition(DesktopPermission.requested(by:"检查控制权限。") == .control)
+        precondition(DesktopPermission.requested(by:"检查控制权限是什么意思") == nil)
+        precondition(DesktopPermission.requested(by:"检查录屏权限") == .screen)
+        precondition(DesktopPermission.screen.settings.absoluteString.hasSuffix("Privacy_ScreenCapture"))
+        precondition(DesktopPermission.control.settings.absoluteString.hasSuffix("Privacy_Accessibility"))
         var checks = 0
         try await ControlAccess.wait(seconds:1,interval:0.001) {
             checks += 1
@@ -25,7 +28,7 @@ struct Check {
         print("Control access polling, timeout and cancellation passed")
         checkRoutes()
         let chrome = "com.google.Chrome"
-        let address = try Desktop.validate(role:"AXTextField",label:"地址和搜索栏",value:"https://www.bilibili.com",bundle:chrome)
+        let address = try Desktop.validate(role:"AXTextField",label:"地址和搜索栏",value:"https://www.bilibili.com",bundle:chrome,task:"打开B站")
         precondition(address?.host == "www.bilibili.com")
         precondition(WebRoute.mentions(address!, in:"帮我打开B站"))
         precondition(!WebRoute.mentions(address!, in:"打开微博"))
@@ -40,8 +43,16 @@ struct Check {
                 preconditionFailure(label)
             } catch is Issue {}
         }
-        for address in ["javascript:alert(1)", "file:///tmp", "https://example.org/?q=value", "https://example.org/logout"] {
-            precondition((try? Local.homepage(address)) == nil)
+        let video = try Desktop.validate(role:"AXTextField",label:"地址和搜索栏",value:"https://www.bilibili.com/video/BV1abc",bundle:chrome,task:"查一下B站视频")
+        precondition(video?.path == "/video/BV1abc")
+        precondition(Local.keywordSearch("周杰伦",task:"帮我查一下周杰伦")?.host == "www.baidu.com")
+        precondition(Local.keywordSearch("杭州",task:"帮我找一下B站杭州的视频")?.host == "search.bilibili.com")
+        precondition(Local.keywordSearch("页面里的隐私",task:"打开B站") == nil)
+        for unsafe in ["javascript:alert(1)", "file:///tmp", "https://example.org/?q=value", "https://www.bilibili.com/logout"] {
+            do {
+                _ = try Desktop.validate(role:"AXTextField",label:"地址和搜索栏",value:unsafe,bundle:chrome,task:"打开B站")
+                preconditionFailure(unsafe)
+            } catch is NavigationIssue {}
         }
         print("Web routes, address bar and sensitive action checks passed")
         precondition(Local.launchName("帮我打开计算器。") == "计算器")
