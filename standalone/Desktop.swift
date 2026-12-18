@@ -111,7 +111,7 @@ actor Desktop {
         return (value as! AXUIElement)
     }
     func snapshot(pid:pid_t) throws -> String {
-        guard AXIsProcessTrusted() else { throw Issue("请在系统设置 → 隐私与安全性 → 辅助功能允许 Skydive。") }
+        guard AXIsProcessTrusted() else { throw Issue("控制权限已变化，请右键菜单栏光球，点「控制权限」。") }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app,0.35)
         guard let root = focused(app) else { throw Issue("应用没有可读取的窗口，试试右键菜单中的「看屏指导」。") }

@@ -3,6 +3,26 @@ import AppKit
 @main
 struct Check {
     static func main() async throws {
+        precondition(ControlAccess.isSetupCommand("检查控制权限。"))
+        precondition(!ControlAccess.isSetupCommand("检查控制权限是什么意思"))
+        var checks = 0
+        try await ControlAccess.wait(seconds:1,interval:0.001) {
+            checks += 1
+            return checks == 3
+        }
+        precondition(checks == 3)
+        do {
+            try await ControlAccess.wait(seconds:0) { false }
+            preconditionFailure("Permission timeout was ignored")
+        } catch is Issue {}
+        let pending = Task { @MainActor in try await ControlAccess.wait { false } }
+        await Task.yield()
+        pending.cancel()
+        do {
+            try await pending.value
+            preconditionFailure("Permission cancellation was ignored")
+        } catch is CancellationError {}
+        print("Control access polling, timeout and cancellation passed")
         checkRoutes()
         let chrome = "com.google.Chrome"
         let address = try Desktop.validate(role:"AXTextField",label:"地址和搜索栏",value:"https://www.bilibili.com",bundle:chrome)

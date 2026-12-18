@@ -12,6 +12,7 @@ final class MacAssistant: NSObject {
     private var mode = "execute"
     private let desktop = Desktop()
     private var revision = UUID()
+    private lazy var controlRow = ControlAccessRow(frame:NSRect(x:20,y:13,width:560,height:32))
 
     init(_ ui:Skydive) { self.ui = ui }
 
@@ -33,6 +34,9 @@ final class MacAssistant: NSObject {
         item.button?.action = #selector(menu)
         item.button?.sendAction(on:[.leftMouseUp,.rightMouseUp])
         ui.dock.setFrameOrigin(NSPoint(x:ui.dock.frame.minX,y:ui.dock.frame.minY - 56))
+        if CommandLine.arguments.contains("--check-control") {
+            checkControl()
+        }
     }
     @objc private func menu() {
         if NSApp.currentEvent?.type == .rightMouseUp, let button = status?.button {
@@ -42,6 +46,28 @@ final class MacAssistant: NSObject {
             menu.popUp(positioning:nil,at:NSPoint(x:0,y:button.bounds.minY),in:button)
         } else { ui.toggle() }
     }
+    func controlItem() -> NSMenuItem {
+        let state = AXIsProcessTrusted() ? "已开启" : "去设置…"
+        let item = NSMenuItem(title:"控制权限 · " + state,action:#selector(controlSettings),keyEquivalent:"")
+        item.target = self
+        item.isEnabled = ui.canSwitch || ui.settingUpControl
+        return item
+    }
+
+    @objc private func controlSettings() {
+        if ui.settingUpControl || AXIsProcessTrusted() {
+            NSWorkspace.shared.open(ControlAccess.settings)
+            return
+        }
+        checkControl()
+    }
+
+    private func checkControl() {
+        guard ui.canSwitch else { return }
+        if !ui.panel.isVisible { ui.presentPanel(listenOnOpen:false) }
+        handle(["action":"execute","text":"检查控制权限","preserveDraft":"true"])
+    }
+
     func settingsItem() -> NSMenuItem {
         let item = NSMenuItem(title:"Skydive 设置 · DeepSeek 与权限…",action:#selector(settings),keyEquivalent:"")
         item.target = self
@@ -55,14 +81,14 @@ final class MacAssistant: NSObject {
         alert.informativeText = """
         自动模式直接执行任务。任务文字、读取的控件和复查摘要会发给 DeepSeek Flash（思考关闭）。
         看屏时将窗口截图发给 Ubuntu 上的 MiniCPM，规划时识别结果会交给 DeepSeek。
-        辅助功能 \(AXIsProcessTrusted() ? "已允许" : "未允许")。启动常用应用无需密钥。
+        控制权限 \(AXIsProcessTrusted() ? "已允许" : "未允许")。启动常用应用无需密钥。
         """
         let box = NSSecureTextField(frame:NSRect(x:0,y:0,width:330,height:28))
         box.placeholderString = "输入新的 DeepSeek API Key"
         alert.accessoryView = box
         alert.addButton(withTitle:"保存至钥匙串")
         alert.addButton(withTitle:"取消")
-        alert.addButton(withTitle:"辅助功能设置")
+        alert.addButton(withTitle:"控制权限设置")
         alert.addButton(withTitle:"删除密钥")
         alert.window.initialFirstResponder = box
         NSApp.activate(ignoringOtherApps:true)
@@ -73,7 +99,7 @@ final class MacAssistant: NSObject {
                 guard !value.isEmpty else { return }
                 try APIKey.save(value)
             case .alertThirdButtonReturn:
-                NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+                controlSettings()
             case NSApplication.ModalResponse(rawValue:1003): try APIKey.save("")
             default: break
             }
@@ -120,13 +146,15 @@ final class MacAssistant: NSObject {
             instruction = action == "steer" ? String(previous.suffix(4000)) + "\n最新纠正优先，勿重复已完成动作：" + text : text
             let ticket = revision
             let front = NSWorkspace.shared.frontmostApplication
-            ui.receive(["ok":true,"clear":true,"running":true,"reply":""])
+            ui.receive(["ok":true,"clear":data["preserveDraft"] != "true","running":true,"reply":""])
             work = Task { @MainActor in
                 do {
                     try Task.checkCancellation()
                     let reply = try await run(front)
                     guard ticket == revision else { return }
-                    history = Array((history + [String(instruction.suffix(600)) + "\n" + String(reply.prefix(900))]).suffix(4))
+                    if !ControlAccess.isSetupCommand(instruction) {
+                        history = Array((history + [String(instruction.suffix(600)) + "\n" + String(reply.prefix(900))]).suffix(4))
+                    }
                     ui.receive(["running":false,"reply":reply,"ok":true])
                 } catch {
                     guard ticket == revision else { return }
@@ -140,6 +168,48 @@ final class MacAssistant: NSObject {
     private func cancel() {
         revision = UUID()
         work?.cancel()
+        hideControlHelp(resume:false)
+    }
+
+    private func hideControlHelp(resume:Bool) {
+        guard ui.settingUpControl else { return }
+        ui.settingUpControl = false
+        controlRow.removeFromSuperview()
+        ui.field.isHidden = false
+        ui.receive(["reply":""])
+        ui.refresh("")
+        if resume { ui.resumeVoiceIfNeeded() }
+        else { ui.resumeAfterPrompt = false }
+    }
+
+    @MainActor private func ensureControl(for target:NSRunningApplication?) async throws {
+        try Task.checkCancellation()
+        guard !AXIsProcessTrusted() else { return }
+        let window = target.flatMap { ControlAccess.windowID($0.processIdentifier) }
+        let ticket = revision
+        var resume = false
+        defer {
+            if ticket == revision { hideControlHelp(resume:resume) }
+        }
+        ui.pauseForPrompt()
+        ui.settingUpControl = true
+        ui.field.isHidden = true
+        ui.panel.contentView?.addSubview(controlRow)
+        let opened = NSWorkspace.shared.open(ControlAccess.settings)
+        let pane = "「" + ControlAccess.pane + "」"
+        let path = opened ? "在" + pane : "在系统设置 → 隐私与安全 → " + pane
+        let help = path + "中打开「" + ControlAccess.appName + "」的开关。" +
+            (target == nil ? "" : "授权后自动继续。") +
+            "\n找不到或已开仍无效？点下方按钮定位应用，用列表的「＋」重新添加。"
+        ui.receive(["reply":help])
+        ui.refresh("等待系统授权")
+        try await ControlAccess.wait()
+        if let target {
+            ui.receive(["reply":"权限已开启，正在返回原窗口…"])
+            try await ControlAccess.restore(target,window:window)
+        }
+        try Task.checkCancellation()
+        resume = true
     }
 
     @MainActor private func inspect(_ target:NSRunningApplication) async throws -> String {
@@ -149,13 +219,8 @@ final class MacAssistant: NSObject {
         }
         // SCShareableContent may include background windows from the same process.
         func frontID() -> CGWindowID? {
-            guard target == NSWorkspace.shared.frontmostApplication,
-                  let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                    as? [[String:Any]] else { return nil }
-            return windows.first {
-                $0[kCGWindowOwnerPID as String] as? pid_t == target.processIdentifier &&
-                $0[kCGWindowLayer as String] as? Int == 0
-            }?[kCGWindowNumber as String] as? CGWindowID
+            guard target == NSWorkspace.shared.frontmostApplication else { return nil }
+            return ControlAccess.windowID(target.processIdentifier)
         }
         let id = frontID()
         let content = try await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true)
@@ -183,6 +248,10 @@ final class MacAssistant: NSObject {
         var app = front
         var evidence = ""
         if mode == "execute" {
+            if ControlAccess.isSetupCommand(instruction) {
+                try await ensureControl(for:nil)
+                return ControlAccess.appName + " 的控制权限已开启。"
+            }
             if let route = WebRoute.parse(instruction) {
                 let site = route.url.host ?? "网页"
                 ui.receive(["operation":"正在打开 " + site])
@@ -253,7 +322,7 @@ final class MacAssistant: NSObject {
             guard let target = app, !target.isTerminated, target.processIdentifier != ProcessInfo.processInfo.processIdentifier,
                   target == NSWorkspace.shared.frontmostApplication else { throw Issue("前台应用已切换，请切到目标窗口后重试") }
             let pid = target.processIdentifier
-            guard !["com.apple.SecurityAgent","com.apple.Passwords","com.apple.keychainaccess"].contains(target.bundleIdentifier ?? "") else {
+            guard !["com.apple.systempreferences","com.apple.SecurityAgent","com.apple.Passwords","com.apple.keychainaccess"].contains(target.bundleIdentifier ?? "") else {
                 throw Issue("已停止，不读取密码和授权窗口。")
             }
             sawContent = true
@@ -262,9 +331,15 @@ final class MacAssistant: NSObject {
                 evidence = "图像观察（无控件编号）：" + (try await inspect(target))
                 continue
             }
-            if decision.action != "read" {
-                guard !observe, snapshotOwner == target, ["press","set"].contains(decision.action),
-                      !evidence.isEmpty else { throw Issue("未执行不支持的动作") }
+            guard decision.action == "read" || (!observe && snapshotOwner == target &&
+                ["press","set"].contains(decision.action) && !evidence.isEmpty) else {
+                throw Issue("未执行不支持的动作")
+            }
+            if !AXIsProcessTrusted() {
+                // After a permission change, re-read. Never replay a write or restart the entire task.
+                try await ensureControl(for:target)
+                lastAction = ""
+            } else if decision.action != "read" {
                 guard let id = decision.id, decision.action != "set" || decision.text != nil else { throw Issue("缺少操作参数") }
                 let value = decision.action == "set" ? decision.text : nil
                 ui.receive(["operation":name + (value == nil ? " · 点击控件" : " · 填写内容")])

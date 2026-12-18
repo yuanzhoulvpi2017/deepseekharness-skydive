@@ -1,6 +1,15 @@
-# Skydive Mac 独立预览版 1.0.1
+# Skydive Mac 独立预览版 1.0.2
 
 可以退出 Harness 后使用。客户端采用 Swift 和 AppKit，复用插件的浮窗、听写和标注视图。独立构建不包含插件通信模块，无需 Node、DSH 会话或 Harness 账号。当前只构建 Apple Silicon、macOS 14 及以上版本。
+
+## 1.0.2 找到正确的控制权限
+
+右键菜单栏光球，查看「控制权限」，也可以在自动模式输入「检查控制权限」。结果来自正在运行的应用，检查时不调用 DeepSeek。
+
+- 需要读取控件而系统尚未授权时，浮窗暂停听写，自动打开「系统设置 → 隐私与安全」下的控制权限列表。macOS 27.2.1 中文界面将该页称为「设备控制和数据访问」，其他版本可能叫「辅助功能」或「无障碍」。
+- 使用当前安装位置对应的条目。装在 `~/Applications/SkydiveMac.app` 时，选绿色纸飞机图标的 **SkydiveMac**。只有 macOS 本人验证能授予权限，应用本身不会修改系统开关。
+- 列表里找不到时，点浮窗「在访达中显示」，将选中的应用拖入权限列表，或点「＋」添加。旧开关已打开但自检仍未通过时，先核对文件位置，再只移除对应旧条目，重新添加当前版本。[Apple 的控制权限说明](https://support.apple.com/zh-cn/guide/mac-help/mh43185/mac)
+- 等待最多五分钟，可随时点 × 停止。授权生效后，若原应用和窗口仍匹配，就重新读取控件继续任务。已完成的动作不会重放。若窗口已换，任务停止，避免操作错误窗口。
 
 ## 1.0.1 取消逐步确认
 
@@ -28,7 +37,9 @@
 
 ## 构建和验证
 
-在项目根目录运行。默认临时签名，未公证。重新构建可能需要重新授权，正式签名可指定 SIGN_IDENTITY。
+在项目根目录运行。默认临时签名，未公证。长期使用建议固定安装路径、Bundle ID 和同一签名身份。使用临时签名时，重新构建可能导致旧权限不再匹配。[Apple 的代码签名与隐私权限说明](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac/)
+
+如已有本机开发证书，请使用 `SIGN_IDENTITY="Apple Development" sh standalone/build.sh` 代替下方第一行。有多张同名证书时使用具体的身份标识。退出旧版本后，可用 `open ~/Applications/SkydiveMac.app --args --check-control` 启动已安装的独立版并自检。
 
 ```sh
 sh standalone/build.sh
