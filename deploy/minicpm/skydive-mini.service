@@ -1,0 +1,18 @@
+[Unit]
+Description=Skydive MiniCPM-o 4.5 perception on RTX 3090
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+WorkingDirectory=%h/skydive-mini
+EnvironmentFile=%h/skydive-mini/gpu.env
+Environment=HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HOME=%h/skydive-mini/hf OMP_NUM_THREADS=4 PYTHONUNBUFFERED=1
+ExecStart=/bin/bash %h/skydive-mini/start.sh
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=40
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

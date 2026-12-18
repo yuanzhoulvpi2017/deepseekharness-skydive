@@ -1,0 +1,18 @@
+DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
+    skydive.field.stringValue = "打开计算器"
+    skydive.show()
+    skydive.submit()
+    DispatchQueue.main.asyncAfter(deadline:.now()+4) {
+        guard skydive.replyText.string.hasPrefix("已打开"),
+              !NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.calculator").isEmpty,
+              !skydive.running, skydive.field.isEditable, skydive.panel.isVisible else {
+            print("Panel test failed",skydive.replyText.string)
+            exit(1)
+        }
+        skydive.assistant.handle(["action":"newSession"])
+        precondition(skydive.replyText.string.isEmpty)
+        print("Calculator launched, panel ready, session reset")
+        skydive.quit()
+    }
+}
+app.run()

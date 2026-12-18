@@ -3,6 +3,11 @@ import Speech
 import Accelerate
 
 final class Dictation {
+    #if STANDALONE
+    var useMini = false
+    var pause = 1.4
+    private let remote = RemoteSpeech()
+    #endif
     private let engine = AVAudioEngine()
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN"))
     private var task: SFSpeechRecognitionTask?
@@ -21,6 +26,9 @@ final class Dictation {
         active = false
         generation += 1
         timeout?.invalidate()
+        #if STANDALONE
+        remote.stop()
+        #endif
         engine.stop()
         if installed { engine.inputNode.removeTap(onBus: 0) }
         installed = false
@@ -34,6 +42,19 @@ final class Dictation {
         active = true
         generation += 1
         let id = generation
+        #if STANDALONE
+        if useMini {
+            AVCaptureDevice.requestAccess(for:.audio) { granted in
+                DispatchQueue.main.async {
+                    guard id == self.generation else { return }
+                    guard granted else { return self.stop("请在系统设置中允许麦克风") }
+                    do { try self.remote.listen(self,pause:self.pause) }
+                    catch { self.stop(error.localizedDescription) }
+                }
+            }
+            return
+        }
+        #endif
         SFSpeechRecognizer.requestAuthorization { auth in
             DispatchQueue.main.async {
                 guard id == self.generation else { return }
@@ -52,7 +73,7 @@ final class Dictation {
     private func listen(_ id: Int) {
         guard let recognizer,
               recognizer.supportsOnDeviceRecognition, recognizer.isAvailable else {
-            return stop("本机中文听写不可用，请用 DSH 语音输入")
+            return stop("本机中文听写不可用，请检查系统听写和中文语音包，或改用键盘")
         }
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true

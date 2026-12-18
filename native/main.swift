@@ -115,6 +115,14 @@ final class Skydive: NSObject, NSApplicationDelegate {
     var prefix = ""
     var shortcut = ""
 
+    #if STANDALONE
+    lazy var assistant = MacAssistant(self)
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !panel.isVisible { dock.orderFrontRegardless() }
+        return true
+    }
+    #endif
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
@@ -128,7 +136,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
         panel.appearance = NSAppearance(named: .aqua)
         let root = SkySurface(frame: NSRect(x: 0, y: 0, width: 600, height: 60))
         panel.hasShadow = true
-        panel.title = "dsh-skydive"
+        panel.title = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Skydive"
         panel.contentView = root
         questionLabel.font = .systemFont(ofSize: 14, weight: .medium)
         questionLabel.textColor = SkydiveStyle.ink
@@ -225,6 +233,11 @@ final class Skydive: NSObject, NSApplicationDelegate {
                 self.continuous = false
             }
             self.refresh(message)
+            #if STANDALONE
+            if !renewable && !self.waiting && !message.hasPrefix("已结束听写") && !self.running {
+                self.receive(["reply":message,"ok":true])
+            }
+            #endif
             if self.field.isEditable { self.panel.makeFirstResponder(self.field) }
         }
         observer.screenChanged = { self.guidance.clearRing() }
@@ -248,19 +261,26 @@ final class Skydive: NSObject, NSApplicationDelegate {
             if id.id == 3 { skydive.voiceShortcut() }
             return noErr
         }, 1, &event, nil, nil)
-        let code = RegisterEventHotKey(UInt32(kVK_ANSI_P), UInt32(controlKey | optionKey),
+        #if STANDALONE
+        let modifiers = UInt32(controlKey | optionKey | shiftKey)
+        let keys = "⌃⌥⇧"
+        #else
+        let modifiers = UInt32(controlKey | optionKey)
+        let keys = "⌃⌥"
+        #endif
+        let code = RegisterEventHotKey(UInt32(kVK_ANSI_P), modifiers,
                                       EventHotKeyID(signature: 0x534b5944, id: 1),
                                       GetApplicationEventTarget(), 0, &hotkey)
-        shortcut = code == noErr ? "⌃⌥P 显示或隐藏" : "快捷键被占用"
-        let stopCode = RegisterEventHotKey(UInt32(kVK_ANSI_Period), UInt32(controlKey | optionKey),
+        shortcut = code == noErr ? keys + "P 显示或隐藏" : "快捷键被占用"
+        let stopCode = RegisterEventHotKey(UInt32(kVK_ANSI_Period), modifiers,
                                          EventHotKeyID(signature: 0x534b5944, id: 2),
                                          GetApplicationEventTarget(), 0, &stopKey)
-        if stopCode == noErr { shortcut += "  ·  ⌃⌥. 停止" }
-        let voiceCode = RegisterEventHotKey(UInt32(kVK_ANSI_V), UInt32(controlKey | optionKey),
+        if stopCode == noErr { shortcut += "  ·  " + keys + ". 停止" }
+        let voiceCode = RegisterEventHotKey(UInt32(kVK_ANSI_V), modifiers,
                                           EventHotKeyID(signature: 0x534b5944, id: 3),
                                           GetApplicationEventTarget(), 0, &voiceKey)
-        if voiceCode == noErr { shortcut += "  ·  ⌃⌥V 连续语音" }
-        dock.title = "dsh-skydive"
+        if voiceCode == noErr { shortcut += "  ·  " + keys + "V 连续语音" }
+        dock.title = panel.title
         dock.level = .floating
         dock.isOpaque = false
         dock.backgroundColor = .clear
@@ -293,6 +313,9 @@ final class Skydive: NSObject, NSApplicationDelegate {
         refresh("点开始对话开启语音")
         dock.orderFrontRegardless()
         emit(["action": "ready", "shortcut": shortcut])
+        #if STANDALONE
+        assistant.start()
+        #else
         DispatchQueue.global().async {
             while let line = readLine() {
                 guard let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { continue }
@@ -300,6 +323,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
             }
             DispatchQueue.main.async { self.quit() }
         }
+        #endif
     }
 
     @objc func collapse() {
@@ -369,10 +393,14 @@ final class Skydive: NSObject, NSApplicationDelegate {
     }
 
     func emit(_ data: [String: String]) {
+        #if STANDALONE
+        assistant.handle(data)
+        #else
         if var line = try? JSONSerialization.data(withJSONObject: data) {
             line.append(10)
             FileHandle.standardOutput.write(line)
         }
+        #endif
     }
 
     func optionsMenu() -> NSMenu {
@@ -389,6 +417,11 @@ final class Skydive: NSObject, NSApplicationDelegate {
             item.tag = index
             item.state = mode == index ? .on : .off
         }
+        #if STANDALONE
+        menu.addItem(assistant.settingsItem())
+        let remote = add("通过 Ubuntu MiniCPM 转录语音", #selector(toggleMini), canSwitch)
+        remote.state = speech.useMini ? .on : .off
+        #endif
         add("新会话", #selector(newSession), canSwitch)
         let pace = NSMenu()
         for (index, title) in ["快速 · 0.8 秒", "标准 · 1.4 秒", "从容 · 2.2 秒"].enumerated() {
@@ -412,6 +445,14 @@ final class Skydive: NSObject, NSApplicationDelegate {
         return menu
     }
 
+    #if STANDALONE
+    @objc func toggleMini() {
+        endVoice()
+        speech.useMini.toggle()
+        speech.pause = pauses[pauseIndex]
+        refresh(speech.useMini ? "下一次语音将通过 SSH 发送至 Ubuntu 转录" : "已切换到本机听写")
+    }
+    #endif
     @objc func selectPause(_ item: NSMenuItem) {
         UserDefaults.standard.set(Int(pauses[item.tag] * 1000), forKey:"speechPauseMilliseconds")
     }
@@ -629,8 +670,8 @@ final class Skydive: NSObject, NSApplicationDelegate {
             field.placeholderString = "说出任务，或点这里打字…"
             if data["answered"] as? Bool == true {
                 field.stringValue = ""
-                refresh("已回复 · DSH 继续执行")
-            } else { refresh("问题已转回 DSH 或已取消") }
+                refresh("已回复 · 继续执行")
+            } else { refresh("问题已关闭") }
             resumeVoiceIfNeeded()
             return
         }
@@ -653,7 +694,7 @@ final class Skydive: NSObject, NSApplicationDelegate {
             if running { observer.stop() }
             if continuous && speech.active {
                 refresh(running ? "正在听取调整指令 · 停顿后自动发送" : "正在听 · 停顿后自动发送")
-            } else if !speech.active { refresh(running ? "DSH 正在执行" : "可继续提问或开始新任务") }
+            } else if !speech.active { refresh(running ? "正在执行" : "可继续提问或开始新任务") }
         }
         if let ok = data["ok"] as? Bool {
             waiting = false
@@ -701,6 +742,9 @@ final class Skydive: NSObject, NSApplicationDelegate {
         renewal = nil
         guard continuous, canListen else { return }
         prefix = ""
+        #if STANDALONE
+        speech.pause = pauses[pauseIndex]
+        #endif
         speech.start()
         refresh("正在准备麦克风和语音识别…")
     }
@@ -798,7 +842,11 @@ final class Skydive: NSObject, NSApplicationDelegate {
         guard text.count <= 4000 else { return refresh("问题最多 4000 字") }
         let alert = NSAlert()
         alert.messageText = "选择窗口后开始看屏指导"
+        #if STANDALONE
+        alert.informativeText = "所选窗口的画面和问题通过 SSH 发给 Ubuntu 上的 MiniCPM。最多 2 分钟、12 张。提示圈不会点击。"
+        #else
         alert.informativeText = "提示圈会短暂显示在所选窗口上，不会点击。所选窗口的截图会存入 DSH 附件并发送给 DeepSeek 账号的 Flash 模型。最多 2 分钟、12 张。"
+        #endif
         alert.addButton(withTitle: "选择窗口")
         alert.addButton(withTitle: "取消")
         guard alert.runModal() == .alertFirstButtonReturn, canGuide else { return }
@@ -848,6 +896,14 @@ final class Skydive: NSObject, NSApplicationDelegate {
             emit(["action":"answer", "questionId":id, "text":text])
             return
         }
+        #if STANDALONE
+        if !running && !waiting && text.hasPrefix("看屏指导") {
+            endVoice()
+            field.stringValue = String(text.dropFirst(4)).trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
+            showGuide()
+            return
+        }
+        #endif
         post(taskAction)
     }
 
@@ -881,7 +937,9 @@ final class Skydive: NSObject, NSApplicationDelegate {
     }
 }
 
+#if !STANDALONE
 connectToSkydiveHost()
+#endif
 let app = NSApplication.shared
 let skydive = Skydive()
 app.setActivationPolicy(.accessory)

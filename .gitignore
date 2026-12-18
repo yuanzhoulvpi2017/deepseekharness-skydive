@@ -5,3 +5,4 @@ plugin/dsh-skydive.app/
 .env.*
 .credentials.yaml
 *.log
+standalone/build/

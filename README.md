@@ -1,5 +1,7 @@
 # dsh-skydive 0.9.3
 
+> **想脱离 Harness 使用？** [Skydive Mac 独立预览版](docs/STANDALONE.md) 使用 macOS 原生控件、DeepSeek API 和通过 vLLM 部署的 MiniCPM-o 4.5。可从源码构建。下方安装包仍是 0.9.3 插件。
+
 用文字或中文语音指挥 DeepSeek Harness 操作 Mac，在执行中随时补充指令。打开看屏指导可以边操作边看提示，桌面画笔支持自由画线、直线、箭头和圈选。
 
 浮窗采用雾蓝色玻璃底和深蓝灰文字。macOS 26 及以上使用原生 Liquid Glass，旧版使用背景模糊。系统开启「降低透明度」后使用实色底。
@@ -28,7 +30,7 @@
 
 ## 0.9 系列更新
 
-当前版本是 **DeepSeek Harness（DSH）插件**。桌面助手使用单独的 DSH 会话，运行时需要保持 DSH 开启。截图中讨论的独立 macOS 客户端尚未实现。
+当前版本是 **DeepSeek Harness（DSH）插件**。桌面助手使用单独的 DSH 会话，运行时需要保持 DSH 开启。截图中讨论的[独立客户端](standalone/)已可单独编译运行。
 
 | 版本 | 主要变化 |
 | --- | --- |

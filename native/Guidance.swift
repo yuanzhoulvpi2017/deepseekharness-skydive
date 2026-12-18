@@ -24,7 +24,7 @@ final class Guidance {
         ring.hasShadow = false
         ring.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary]
         ring.contentView = GuideRing(frame:ring.frame)
-        window.title = "dsh-skydive · 看屏指导"
+        window.title = "Skydive · 看屏指导"
         window.level = .floating
         window.hidesOnDeactivate = false
         window.isReleasedWhenClosed = false
