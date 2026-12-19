@@ -1,4 +1,6 @@
-# Skydive Mac 独立预览版 1.0.3
+# SkydiveMac 1.0.3 独立版
+
+> 本项目已停止开发。[下载最终版安装包](https://github.com/yuanzhoulvpi2017/deepseekharness-skydive/releases/download/v1.0.3/SkydiveMac-1.0.3-arm64.zip) · [返回首页](../README.md)
 
 可以退出 Harness 后使用。客户端采用 Swift 和 AppKit，复用插件的浮窗、听写和标注视图。独立构建不包含插件通信模块，无需 Node、DSH 会话或 Harness 账号。当前只构建 Apple Silicon、macOS 14 及以上版本。
 
@@ -120,4 +122,4 @@ ssh ubuntu 'systemctl --user disable --now skydive-mini && systemctl --user enab
 | [Offstage Ground 4B](https://huggingface.co/exla-ai/offstage-macos-ground-v2-4b-mlx-8bit)、[CUA 8B](https://huggingface.co/exla-ai/offstage-macos-cua-v2-8b-mlx-8bit) | MLX 本地定位，或结合规划操作 Mac | 先测中文菜单、Retina 缩放、多显示器坐标及内存占用 |
 | [GUI-Owl 1.5 2B](https://huggingface.co/mPLUG/GUI-Owl-1.5-2B-Instruct)、[UI-TARS 1.5 7B](https://huggingface.co/ByteDance-Seed/UI-TARS-1.5-7B) | 为画布、自绘按钮等缺少辅助功能信息的区域提供候选位置 | 先记录定位命中率和误点率，再考虑开放点击 |
 
-本次只在目标机器实际跑通 MiniCPM。其余为候选方案，未做同机速度排名。下一步优先测量从说完到出现第一条反馈的耗时、纠正指令后旧动作执行次数，以及应用切换时误操作次数。
+本次只在目标机器实际跑通 MiniCPM。其余为候选方案，未做同机速度排名。如需自行评测，可以测量从说完到出现第一条反馈的耗时、纠正指令后旧动作执行次数，以及应用切换时误操作次数。
